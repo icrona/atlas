@@ -33,7 +33,8 @@ the system is unhealthy and see when the money does not add up. It must run on a
   - `SUSPENSE` (money whose owner is not yet known) does not equal open unmatched credits minus open unmatched debits
     plus the net of write-offs not cancelled by a restore
     ([the figures](../05-operations-view.md#the-shortfall-figures)).
-  - An unmatched debit (money that left the bank unexplained) is open for 24 hours.
+  - An unmatched debit (money that left the bank unexplained) is open for 24 hours, unless the write-off of a
+    settle cancelled it.
   - The net of write-offs changes.
 - **Access:** Grafana signs in through the identity provider with an operator role. Prometheus, Loki and Tempo are not
   exposed outside the cluster or the Compose network.

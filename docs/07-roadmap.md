@@ -172,7 +172,7 @@ It is built in two parts. Each ends with the system running.
 
 **Definition of done**
 
-- [ ] J1 to J5 pass end to end.
+- [ ] J1 without the webhook endpoint, and J2 to J5, pass end to end.
 - [ ] An unmatched credit can be returned to its sender, or assigned to a seller for a payout that came back.
 - [ ] An unknown outcome and a contradicted bank status each raise an attention item.
 - [ ] The invariant checker passes after runs with duplicates, delays, reordering and timeouts injected.
@@ -201,7 +201,8 @@ It is built in two parts. Each ends with the system running.
 - The resolutions `INGEST`, `REVERSE` and `WRITE_OFF`.
 - Unmatched debits.
 - Every correction goes through `payments`; `recon` posts nothing.
-- Every bank reference is evaluated again when an entry is posted or a statement line is loaded for it.
+- Every bank reference is evaluated again when an entry is posted for it or a statement that carries a line for it is
+  matched.
 - At most one open break per bank reference.
 - The corrections:
   - late settle: the statement shows a debit for a returned payout or refund;

@@ -44,7 +44,7 @@ LocalStack emulates AWS services on one machine.
 
 ### What the free plan leaves out
 
-Keeping state across restarts is not part of the free plan (LocalStack licensing page, read 2026-12-31). Two rules
+Keeping state across restarts is not part of the free plan (LocalStack licensing page, read 2026-12-31). Three rules
 follow.
 - In the local, CI and `kind` profiles, Terraform creates the KMS keys with a fixed key id and fixed key material, using
   LocalStack's `_custom_id_` and `_custom_key_material_` tags. Applying Terraform again after a restart then gives the

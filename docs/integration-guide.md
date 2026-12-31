@@ -262,7 +262,7 @@ The states: [payment](04-system-design.md#payment), [payout](04-system-design.md
 - Full amount only, and only while the payment is `HELD`. No fee is charged.
 - The answer is 200 with the payment, which now carries its refund.
 - The money returns to the bank account that paid. You do not give an account number.
-- There is no refund route to read. `GET /v1/payments/{id}` returns the refund's id, state and amount. After several
+- There is no refund route to read. `GET /v1/payments/{id}` returns the refund's id, state, amount and, when it was returned, its reason. After several
   refunds it is the latest.
 - The payment becomes `REFUNDING` (webhook `payment.refund_started`), then `REFUNDED` (webhook `payment.refunded`).
 - If the bank rejects the transfer, or an operator marks it as not paid, the payment is `HELD` again. The webhook is
@@ -378,7 +378,7 @@ Deleting an endpoint ends its undelivered deliveries as `DEAD`. They cannot be r
 | `webhook.test` | A test event was asked for. |
 
 The body has four members: `id` (the event id), `type`, `created_at` and `data`. `payout.returned` and
-`payment.refund_returned` have a fifth, `reason`, next to `data` and not inside it.
+`payment.refund_returned` have a fifth, `reason`, next to `data`.
 
 `data` is the resource as a `GET` would have returned it when the event was made. For `webhook.test` it holds only the
 endpoint id. `created_at` is RFC 3339 in UTC.
@@ -470,7 +470,7 @@ adds `code` and `trace_id`.
 | `INVALID_SIGNATURE` | 401 | Check the signed string, the secret, the key id, whether the key was revoked, and your clock. |
 | `INVALID_TOKEN` | 401 | Console only. Sign in again. |
 | `SECOND_FACTOR_REQUIRED` | 401 | Console only. Sign in again with the second factor. |
-| `STEP_UP_REQUIRED` | 401 | Console only. Sign in again. The console repeats the action with the same key. |
+| `STEP_UP_REQUIRED` | 401 | Console only. Sign in again. The console asks you to confirm, then sends the action with the same key. |
 | `FORBIDDEN` | 403 | The role or credential does not allow the route. An API key cannot call a console-only route. |
 | `MARKETPLACE_SUSPENDED` | 403 | Stop sending commands. Contact the operator. |
 | `NOT_FOUND` | 404 | Check the id. A resource of another marketplace gets the same answer. So does a replay after 30 days. |
@@ -486,6 +486,7 @@ adds `code` and `trace_id`.
 | `RATE_LIMITED` | 429 | Wait `Retry-After`, then repeat with the same key. |
 | `INTERNAL` | 500 | A defect in Atlas. Contact the operator with the trace id. The key stays free. |
 | `OVERLOADED` | 503 | Wait `Retry-After`, then repeat with the same key. |
+| `UNAVAILABLE` | 503 | Wait `Retry-After`, then repeat with the same key. |
 | `IDENTITY_PROVIDER_UNAVAILABLE` | 503 | Console only. Try again later. Signed API calls are not affected. |
 | `DEADLINE_EXCEEDED` | 504 | The command may or may not have run. Repeat with the same key. |
 
@@ -498,7 +499,7 @@ The numbers are defaults chosen for the demo. None is measured ([limits](04-syst
 
 | Limit | Value |
 |---|---|
-| Signed API, per marketplace | 100 requests a second by default, counted in one-second windows. Set per marketplace. |
+| Signed API, per marketplace | 100 requests a second by default, counted in one-second windows. The same for every marketplace in version 1. |
 | Console, per user | 20 requests a second. |
 | Request body | 64 KB. |
 | `Idempotency-Key` | 1 to 64 characters from letters, digits, `-` and `_`. |

@@ -32,7 +32,7 @@ There is no two-phase commit. Instead:
   not: the target of the step, the command's scope, key and hash, and the trace context.
 - `claim_request` is `bytea`: the exact bytes of the serialised message, stored with a hash version. Recovery sends
   those bytes unchanged, so a newer version of the code cannot build a different request for the same key. The
-  rolling-update drill tests recovery across two versions.
+  rolling-update drill will test recovery across two versions.
 - A claimed row changes only through its claim. A state change that posts no entry (`SUBMITTED`, `UNKNOWN`, back to
   `RESERVED`) is made only on a row with no claim. The scheduler skips a claimed row and tries later.
 - A bank status that finds its instruction claimed is not acknowledged: `edge-api` answers 503 and the bank sends it
@@ -69,8 +69,8 @@ There is no two-phase commit. Instead:
 - An operator's command carries the operator's `Idempotency-Key` through to `payments` and `recon`. At the edge, the
   scope of an idempotency record is the marketplace, or the operator for `/ops/v1` routes.
 - `recon` claims a break too. A resolution first saves `RESOLVING`, which succeeds only if the break is `OPEN`, and then
-  makes its call. A refusal puts the break back to `OPEN`. The exception is an `INGEST` whose rows are claimed: it is
-  answered `BUSY` and the break stays `RESOLVING`. A recovery scheduler tries again, with the same keys, a break that
+  makes its call. A refusal puts the break back to `OPEN`. The exceptions are an `INGEST` whose rows are claimed (`BUSY`) and a
+  `REVERSE` or `WRITE_OFF` answered `IN_PROGRESS`: the break stays `RESOLVING`. A recovery scheduler tries again, with the same keys, a break that
   stays `RESOLVING` for more than 60 seconds. After 5 minutes an alert fires. So two operators cannot both ask for a
   correction on one break.
 

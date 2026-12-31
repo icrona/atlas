@@ -89,5 +89,5 @@ Costs:
 - **An event-sourced ledger with asynchronous balance projections.** Not chosen: balance checks become eventually
   consistent, so overdrafts are possible.
 - **A single-entry transactions table.** Not chosen: it cannot prove I4.
-- **Optimistic locking with retries.** Not the starting point: hot accounts cause retry storms. It is measured as one
-  candidate.
+- **Optimistic locking with retries.** Not the starting point: hot accounts cause retry storms. It is not one of the
+  measured candidates.

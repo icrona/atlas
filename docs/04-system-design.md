@@ -62,7 +62,8 @@ The API is REST under `/v1`. It is written first in OpenAPI, in `contracts/`, an
   read of one resource by id, uses the primary. If no standby is within 5 seconds of the primary, lists use the primary
   too ([ADR-0019](adr/0019-postgresql-replication-failover-and-scaling.md)).
 - **A payment** read by id includes its timeline: the list of its state changes. It also includes its refund, if any:
-  the refund's id, state and amount. There is no refund route. When a payment has had several refunds, it is the latest.
+  the refund's id, state, amount and, when it was returned, its reason. There is no refund route. When a payment has
+  had several refunds, it is the latest.
   `POST /v1/payments/{id}/refund` answers 200 with the payment.
 - **A returned payout or refund** shows its reason when read (`REJECTED_BY_BANK`, `MARKED_NOT_PAID` or
   `SETTLE_REVERSED`), so a marketplace that missed the webhook can still learn it.
@@ -241,6 +242,7 @@ second factors, recovery, lockout and sign-in sessions. Atlas stores none of the
 | `RATE_LIMITED` | 429 | The caller is over its [rate limit](#limits). Sent with `Retry-After`. |
 | `INTERNAL` | 500 | A defect. The trace id finds it. |
 | `OVERLOADED` | 503 | The instance is shedding load. Sent with `Retry-After`. |
+| `UNAVAILABLE` | 503 | A database or the key-value store that the request needs cannot be reached. Sent with `Retry-After`. |
 | `IDENTITY_PROVIDER_UNAVAILABLE` | 503 | A console request arrives before `edge-api` has the identity provider's public keys. |
 | `DEADLINE_EXCEEDED` | 504 | The request's deadline passed. The command may or may not have run: the caller repeats it with the same key. |
 
@@ -259,7 +261,7 @@ be sent again after any error.
 
 | Limit | Value |
 |---|---|
-| Signed API, per marketplace | 100 requests a second by default, counted in one-second windows in the key-value store. Set per marketplace. |
+| Signed API, per marketplace | 100 requests a second by default, counted in one-second windows in the key-value store. The same for every marketplace in version 1. |
 | Console, per user | 20 requests a second. |
 | Request body | 64 KB. |
 | `Idempotency-Key` | 1 to 64 characters from letters, digits, `-` and `_`. |
@@ -349,7 +351,7 @@ Layer 2, the commands:
   never share a key. The id of a credit's return is made from that scope and the operator's key.
 - **A command that creates a row** keeps scope, key and hash on that row: `payments`, `payouts` and `refunds`. `sellers`
   and `api_keys` (in `edge`) and webhook `endpoints` are unique on marketplace and idempotency key. `marketplaces` is
-  unique on the idempotency key that created it.
+  unique on the scope and idempotency key that created it.
 - A repeat of "create an API key" returns the key without its secret.
 - **A command that creates no row of its own** writes a row in the **command log**, the table `command_log`: scope,
   idempotency key, request hash, result and creation time. It does so in the transaction that applies the command. A
@@ -399,7 +401,7 @@ the bank's value time (when the money moved, as the bank states it). Settle entr
 | Credit whose bank credit is `REVERSED`, or whose pay-in was written off | Credit restore, `credit-restore:{bank reference}`: debit `BANK_SAFEGUARDING`, credit `SUSPENSE` | Statement only |
 
 - Only `payments` turns a bank fact into an entry. `recon` posts nothing: it asks `payments`. This holds for every
-  correction too, write-offs included. The only ledger call `recon` makes is the read `ListEntries`.
+  correction too, write-offs included. `recon` only reads from the ledger: `ListEntries` and `GetBalance`.
 - Every entry that touches `BANK_SAFEGUARDING` carries a bank reference, with no exception.
 - Behind `payments`, the ledger holds each reference's net on that account and refuses a second recording
   ([section 3](#3-how-an-entry-is-posted)).
@@ -509,7 +511,9 @@ A service must change its database and tell others about it. It cannot do both a
 - If the leader's process dies, its connection closes and the lock is free. If the leader vanishes from the network, the
   database ends its session after about 15 seconds (an estimate, from the
   [timeouts](03-architecture.md#7-running-as-a-distributed-system)). The other instances try for the lock every
-  5 seconds. In a short overlap the same rows are published twice, and the inbox drops the repeats.
+  5 seconds. In a short overlap the same rows are published twice, and the inbox drops the repeats. In that overlap
+  an older event of a key can also arrive after a newer one. The event's version makes a consumer that keeps state
+  ignore it.
 - On failover (a standby taking over from a lost primary) the lock is gone with the old primary. A new leader is
   chosen, and rows not yet marked are published again.
 - Delivery is at least once, in order per key.
@@ -572,7 +576,7 @@ The state is saved after the ledger has answered.
   posting request (postings, bank reference, value time, expected net, actor, reason). `claim_hash_version` says how its
   request hash is computed. `claimed_at` is the time of the claim.
 - Recovery sends those bytes unchanged. So a newer version of the code cannot build a different request for the same
-  key. The rolling-update drill tests recovery across two versions.
+  key. The rolling-update drill will test recovery across two versions.
 - `claim_context` holds what the save step needs and the ledger does not: the target of the step (the payment, seller or
   debit named), the scope, key and hash of the command, and the trace context.
 - **The first transaction of a command writes the aggregate with its claim.** `CreatePayout` saves `REQUESTED` and the
@@ -705,6 +709,10 @@ acknowledged may or may not survive. Three rules follow.
 - **The same holds in every service.** A repeat that is answered from a command row or from the command log first
   writes `confirmed_at` on that row and commits. Only then does the service answer. So a caller is never told
   "done" about a payout destination, a suspension or a revoked key that a failover could still lose.
+- **A repeated bank notification or status is acknowledged the same way.** Before it is acknowledged,
+  `confirmed_at` is written on the bank credit or the instruction and committed.
+- **A read is not a promise.** Reads do not wait for a standby. A read can show a state that a failover then loses.
+  Callers act on the answers to their commands and on webhooks, which both start from replicated rows.
 
 A primary cut off from its standbys cannot acknowledge a commit. Whether a wait that is cancelled returns success with a
 warning is unverified. The rules above do not depend on it. Milestone 5 tests it.
@@ -969,7 +977,7 @@ stateDiagram-v2
     [*] --> REJECTED: "trailer, line total or date check fails"
     RECEIVED --> REJECTED: "opening is not the previous closing"
     RECEIVED --> MATCHING: "previous day matched, postings caught up, lease taken"
-    MATCHING --> RECONCILED: "both proofs pass and no open break"
+    MATCHING --> RECONCILED: "both proofs pass, no open break, earlier statements reconciled"
     MATCHING --> HAS_BREAKS: "a break is open"
     HAS_BREAKS --> RECONCILED: "last break resolved and proofs pass"
     REJECTED --> [*]
@@ -977,6 +985,7 @@ stateDiagram-v2
 ```
 
 `RECONCILED` is final. A difference found later raises its break on a later statement ([section 8](#matching)).
+A statement that passes while an earlier one is not `RECONCILED` stays `MATCHING`, without a lease, until that one is.
 
 ### Break
 
@@ -984,7 +993,7 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> OPEN
     OPEN --> RESOLVING: "resolution requested"
-    RESOLVING --> OPEN: "refused, busy, or a difference remains"
+    RESOLVING --> OPEN: "refused, a REVERSE or WRITE_OFF busy, or a difference remains"
     RESOLVING --> RESOLVED: "answered, and the difference is gone"
     OPEN --> OPEN: "kind follows the difference"
     OPEN --> RESOLVED: "difference is gone by itself"
@@ -1326,7 +1335,7 @@ about the return of a credit are keyed by the bank reference.
 - **Status contradicted.** It is not applied. It raises `BankStatusContradicted`. Only a statement can correct the
   refund ([bank facts](#bank-facts)).
 - **The statement shows a returned refund as paid.** A [late settle](#late-settle), if the payment is still `HELD` by
-  the same bank credit, or the returned credit is still `UNMATCHED`. Otherwise an unmatched debit.
+  the same bank credit, or the returned credit is still `UNMATCHED` with the refund's amount. Otherwise an unmatched debit.
 - **Status arrives before the acceptance is saved.** It is applied. A final answer from the bank is accepted in
   `RESERVED`, `SUBMITTED` or `UNKNOWN`, and the sender's late save then changes nothing.
 - **A new refund after a return.** The marketplace sends it with a new `Idempotency-Key`. It has a new refund id, so it
@@ -1629,7 +1638,7 @@ sequenceDiagram
 - **Several instances** take due deliveries as [shared work](#work-shared-between-instances).
 - **Traces.** The first attempt continues the trace stored on the delivery. A retry or a replay starts a new one that
   links to it.
-- **Tenancy.** List and replay are limited to the caller's marketplace. A cross-tenant test covers both.
+- **Tenancy.** List and replay are limited to the caller's marketplace. A cross-tenant test will cover both.
 - **Secret rotation.** `rotate-secret` returns the new secret once. For 24 hours the dispatcher signs with both secrets,
   as two `v1=` values in the header. Then the old one is dropped. At most two secrets are valid: a second rotation
   inside the 24 hours drops the oldest at once.
@@ -1761,6 +1770,7 @@ erDiagram
         timestamptz claimed_at
         timestamptz next_attempt_at
         timestamptz expires_at
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     bank_credits {
         text bank_reference PK
@@ -1781,6 +1791,7 @@ erDiagram
         jsonb claim_context
         timestamptz claimed_at
         timestamptz next_attempt_at
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     bank_debits {
         text bank_reference PK
@@ -1812,6 +1823,8 @@ erDiagram
         jsonb claim_context
         timestamptz claimed_at
         timestamptz next_attempt_at
+        timestamptz confirmed_at "written before a repeat is answered"
+        text return_reason "null unless RETURNED"
     }
     payouts {
         uuid id PK
@@ -1830,6 +1843,8 @@ erDiagram
         jsonb claim_context
         timestamptz claimed_at
         timestamptz next_attempt_at
+        timestamptz confirmed_at "written before a repeat is answered"
+        text return_reason "null unless RETURNED"
     }
     bank_instructions {
         uuid id PK "payout id or refund id, name-based"
@@ -1846,6 +1861,7 @@ erDiagram
         timestamptz unknown_announced_at
         timestamptz written_off_at "null unless its settle was written off"
         text trace_context
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     command_log {
         text scope PK
@@ -1900,7 +1916,7 @@ erDiagram
 ```
 
 - `payments`, `payouts` and `refunds` are unique on scope and idempotency key. A return of a credit has the scope
-  `platform`.
+  `platform:{operator subject}`.
 - `payments` consumes no topic, so it has no `inbox`.
 - `claim`, `claim_request`, `claim_hash_version`, `claim_context` and `claimed_at` are the
   [claim](#saga-steps-that-call-the-ledger). `claim_request` is the exact bytes sent to the ledger. `next_attempt_at` on
@@ -1941,6 +1957,7 @@ erDiagram
         text state
         bigint aggregate_version
         timestamptz lease_until "the instance that matches it"
+        jsonb ledger_end_offsets "end of ledger.entries.v1 when the load finished"
     }
     statement_lines {
         uuid id PK
@@ -1971,7 +1988,7 @@ erDiagram
     }
     breaks {
         uuid id PK
-        uuid statement_id FK "null until the next statement loads"
+        uuid statement_id FK "null until the next statement is matched"
         uuid line_id FK "nullable"
         text bank_reference "or derived reference, nullable"
         uuid closing_entry_id "nullable"
@@ -2041,6 +2058,7 @@ erDiagram
         timestamptz previous_valid_until
         text secret_issued_to "subject who registered or last rotated"
         text state
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     webhook_events {
         uuid event_id PK
@@ -2096,9 +2114,11 @@ erDiagram
         uuid id PK
         text name
         text state "PENDING, ACTIVE or SUSPENDED"
-        text idempotency_key UK
+        text scope "platform and the operator's subject"
+        text idempotency_key "unique with scope"
         bytea request_hash
         jsonb requested_fee_rule "kept so that registration can be finished"
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     sellers {
         uuid id PK
@@ -2107,6 +2127,7 @@ erDiagram
         bytea request_hash
         text display_name
         text state
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     api_keys {
         text key_id PK
@@ -2120,6 +2141,7 @@ erDiagram
         timestamptz created_at
         timestamptz last_used_at
         timestamptz revoked_at
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     console_roles {
         text subject PK
@@ -2158,6 +2180,7 @@ erDiagram
         text acr
         timestamptz auth_time
         text source_address
+        boolean bank_confirmed "null unless a mark as not paid"
     }
     command_log {
         text scope PK
@@ -2568,7 +2591,8 @@ each other. `recon` exposes three figures:
 - The figures are compared only when no such claim is open and `recon` has read the ledger's events up to that
   moment. Otherwise they are read again. If no comparison has completed for 15 minutes, an alert fires.
 - A credit counts as open from its entry until the entry or the offset that takes it out of `SUSPENSE`.
-- An alert fires when an unmatched debit is open for 24 hours, and whenever the write-off net changes. The alerts on the
+- An alert fires when an unmatched debit is open for 24 hours, unless the write-off of a settle cancelled it, and
+  whenever the write-off net changes. The alerts on the
   balance of `SUSPENSE` stay.
 
 ### Webhook rules

@@ -109,7 +109,7 @@ Solid arrows are calls. Dotted arrows are events or files.
   Reconciliation posts nothing. It asks Payments to replay a bank fact from a statement line (`INGEST`), to reverse a
   posted movement that the bank never made (`REVERSE`, the call `ReverseBankMovement`) or to write off a difference
   (`WRITE_OFF`, the call `WriteOffBankMovement`). It also reads from Payments the totals of open unmatched credits and
-  debits. Its only call to the Ledger reads entries (`ListEntries`).
+  debits. It only reads from the Ledger: entries (`ListEntries`) and the `SUSPENSE` balance (`GetBalance`).
 - **The bank sits behind anti-corruption layers.** The bank's words (transfer, credit notification, statement line)
   are translated at the edge of Payments and Reconciliation and never appear in their domain code.
 - **Events are a published language.** Their schemas live in `contracts/`, are versioned, and are checked for
@@ -234,9 +234,9 @@ instead.
 
 | Aggregate | Holds | Invariants it guards |
 |---|---|---|
-| **Payment** | Marketplace, seller, order reference, amount, fee, virtual account, expiry, idempotency key, request hash, state, `release_attempt`, claim | Moves only along its state machine. The fee is fixed at creation, and fee plus seller share equals the amount (I6). Holds at most one bank credit at a time. Released or refunded at most once, unless a statement correction undoes the refund. A held payment goes back to awaiting payment only by a pay-in reversal. A refunded payment goes back to held only by a settle reversal. One payment per marketplace and idempotency key. `release_attempt` starts at 1; a release the ledger refuses leaves the payment `HELD`, clears the claim and adds one. Its refund has no route of its own: reading the payment returns the refund's id, state and amount. |
+| **Payment** | Marketplace, seller, order reference, amount, fee, virtual account, expiry, idempotency key, request hash, state, `release_attempt`, claim | Moves only along its state machine. The fee is fixed at creation, and fee plus seller share equals the amount (I6). Holds at most one bank credit at a time. Released or refunded at most once, unless a statement correction undoes the refund. A held payment goes back to awaiting payment only by a pay-in reversal. A refunded payment goes back to held only by a settle reversal. One payment per marketplace and idempotency key. `release_attempt` starts at 1; a release the ledger refuses leaves the payment `HELD`, clears the claim and adds one. Its refund has no route of its own: reading the payment returns the refund's id, state, amount and, when it was returned, its reason. |
 | **Payout** | Marketplace, seller, amount, idempotency key, request hash, state, `bounced_credit_reference` (may be empty), claim | Refused if the seller has no destination. Money is reserved before the bank is asked. It can be marked as not paid (below). The destination is copied onto the bank instruction when the money is reserved. Becomes settled or returned once (I5), with the correction rule below. At most one bounced credit names it. One payout per marketplace and idempotency key. Its id is made from the command (section 9). |
-| **Refund** | The bank credit it returns, the payment (none for an unmatched credit), amount, scope, idempotency key and request hash, state, claim | Returns one bank credit to the account it came from. Belongs to a held payment (asked for by the marketplace) or to an unmatched credit (asked for by an operator). The scope is the marketplace, or `platform` for an operator's return; one command per scope and key. Its id is made from the command (section 9). Follows the same rules as a payout towards the bank, marking as not paid and the correction rule included. While it runs, its payment stays `REFUNDING` or its unmatched credit stays `RETURNING`. |
+| **Refund** | The bank credit it returns, the payment (none for an unmatched credit), amount, scope, idempotency key and request hash, state, claim | Returns one bank credit to the account it came from. Belongs to a held payment (asked for by the marketplace) or to an unmatched credit (asked for by an operator). The scope is the marketplace, or `platform:{operator subject}` for an operator's return; one command per scope and key. Its id is made from the command (section 9). Follows the same rules as a payout towards the bank, marking as not paid and the correction rule included. While it runs, its payment stays `REFUNDING` or its unmatched credit stays `RETURNING`. |
 | **Bank instruction** | Kind (payout or refund), the payout or refund it serves, amount, a copy of the destination, attempts, `written_off_at` | Amount and destination never change after it is written. Every send and resend uses them, under one idempotency key: the payout id or the refund id. A settled status settles the instruction for this amount. A different amount on the statement becomes an `AMOUNT_MISMATCH` break. It can be marked as not paid (below). |
 | **Bank credit** | Bank reference, virtual account, amount, sender account (stored encrypted), value time, marketplace (empty until matched), state, `unmatched_seq`, `written_off_at`, claim | One record per bank reference, however often the bank repeats itself (I5). Each time a credit is `UNMATCHED`, it takes exactly one of the four exits below. A matched credit stays `MATCHED` while its payment is refunded and becomes `RETURNED_TO_SENDER` when that refund settles. A reversed credit can be restored once, by a statement. |
 | **Bank debit** | Bank reference (its identity), amount, value time, the bank instruction it names (may be empty), state, claim | Created only from a statement line, when the line does not settle an instruction by the normal path or by a late settle. One record per bank reference. It is saved as `RECEIVED` before its entry is posted. It becomes `UNMATCHED` in the same transaction that records `BankDebitUnmatched` for publishing. It leaves `UNMATCHED` only by an offset. |
@@ -299,7 +299,7 @@ Recovery sends `claim_request` unchanged.
 | Aggregate | Holds | Invariants it guards |
 |---|---|---|
 | **Statement** | Bank account, statement date, opening and closing balance, lines, checksum, state | The statement rules below. |
-| **Break** | Kind, amount, the line or the bank reference it concerns, state, resolution, operator, reason, request id, the last refusal, the entry that closed it | The break rules below. |
+| **Break** | Kind, amount, the line or the bank reference it concerns, state, resolution, operator, reason, request id, the exact request sent, the last refusal, the entry that closed it | The break rules below. |
 
 The rules of a statement:
 
@@ -327,8 +327,9 @@ The rules of a break:
 - The request first claims the break: it saves `RESOLVING` with the resolution, operator, reason and request id. This
   succeeds only if the break is `OPEN`, so two operators cannot both post for one break. Then Reconciliation makes the
   call.
-- A refusal puts the break back to `OPEN` and records the refusal. One case is different: an `INGEST` whose rows are
-  claimed by another step is answered `BUSY`, the break stays `RESOLVING`, and the line is sent again.
+- A refusal puts the break back to `OPEN` and records the refusal. Two cases are different, and the break stays
+  `RESOLVING`: an `INGEST` whose rows are claimed by another step is answered `BUSY`, and the line is sent again; a
+  `REVERSE` or `WRITE_OFF` answered `IN_PROGRESS` is asked again.
 - There is at most one open (not `RESOLVED`) break per bank reference. A derived reference counts as its own.
 - An open break's kind follows the current difference. The break becomes `RESOLVED` when the difference is gone, by
   itself if a late posting removes it. A `RESOLVING` break does not close or change kind until its call has answered.
@@ -478,7 +479,7 @@ of the credit, debit, refund or difference concerned, on both sides.
 - Every entry that touches `BANK_SAFEGUARDING` carries a bank reference, with no exception.
 - `{n}` is the payment's `release_attempt`. Only one release can ever post: after it the payment is `RELEASED`.
 - A late settle happens only if its source can still pay: the seller has the money, or the payment is still `HELD`, or
-  the credit is still `UNMATCHED`.
+  the credit is still `UNMATCHED` with the refund's amount.
 - A late settle of a payment's refund also needs the refund's bank credit to be the one the payment is matched to now,
   and that credit to be `MATCHED`.
 - If another step holds a claim on a row a late settle needs, the line waits and is tried again. It becomes an
@@ -516,7 +517,7 @@ A bank instruction has the states of its payout or refund, from `RESERVED` on:
 - `SUBMITTED` with no final status for 15 minutes: `UNKNOWN`, announced.
 - `UNKNOWN`: Atlas makes an enquiry, and only in this state. Settled or rejected: final. "Not found": `RESERVED`, and
   it is sent again with the same key. "In progress": `SUBMITTED`, and the 15 minutes start again, with no second
-  announcement. A 4xx: it stays `UNKNOWN`, announced with `ENQUIRY_REJECTED`.
+  announcement. A 4xx other than "not found" and 429: it stays `UNKNOWN`, announced with `ENQUIRY_REJECTED`.
 
 Other rules:
 
@@ -526,7 +527,8 @@ Other rules:
 - Payout and refund: `SETTLED` and `RETURNED` are final for commands, notifications and enquiries. A statement can move
   `RETURNED` to `SETTLED` once (the statement shows the debit) and `SETTLED` to `RETURNED` once (no statement shows the
   debit).
-- `EXPIRED` is final. A credit for an expired payment is returned to its sender.
+- `EXPIRED` is final. A credit for an expired payment stays unmatched, and an operator chooses its exit: usually a
+  return to its sender.
 - A payment goes from `HELD` back to `AWAITING_PAYMENT` only by a pay-in reversal. It goes from `REFUNDED` back to
   `HELD` only by a settle reversal. A late settle of its refund moves it from `HELD` to `REFUNDED`.
 - When the bank rejects the return of an unmatched credit, the credit goes back to `UNMATCHED`. A late settle of that
@@ -632,5 +634,6 @@ cancelled by a restore.
 
 - `SUSPENSE` must equal the credits minus the debits plus the write-off net. A difference is a defect and alerts at
   once.
-- An alert fires when an unmatched debit has been open for 24 hours, and whenever the write-off net changes.
+- An alert fires when an unmatched debit has been open for 24 hours, unless the write-off of a settle cancelled it,
+  and whenever the write-off net changes.
 - The alerts on the `SUSPENSE` balance stay.

@@ -128,7 +128,7 @@ key can list endpoints and deliveries, and replay a delivery.
 | Special handling of a refund the bank sends back after it settled | It arrives as an unmatched credit. It can be returned to the same account again, offset or left in suspense. |
 | Replacing a statement that was accepted | Only a rejected statement can be loaded again. |
 | Protection from a wrong "not paid" decision | If the bank did pay, and the marketplace sends a new payout or refund after the mark, the same person is paid twice. Atlas's own retries cannot cause that; a wrong mark can. If the seller has spent any part of the returned money, the ledger refuses the late settle and the **whole** amount is a shortfall. For a refund, "spent" means the payment was released or refunded again. |
-| Reopening an expired payment | Expired is final. Money that arrives for it goes to suspense, to be returned to its sender. |
+| Reopening an expired payment | Expired is final. Money that arrives for it goes to suspense as an unmatched credit. An operator chooses its exit, usually a return to its sender. |
 | Seller logins, mobile apps | Sellers act through the marketplace. |
 | Closing a marketplace | Its balances would have to be paid out first. It can be suspended. |
 | A second operator approving a correction or an access change | One operator with the right role acts alone. This stays a risk. An `ops_admin` can take over a marketplace: unbind its admins, bind an account they control, and create a key. It takes two audited commands and raises an alert. A real deployment would require a second operator. |

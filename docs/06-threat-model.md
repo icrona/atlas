@@ -48,7 +48,7 @@ The statement file crosses from the bank to Atlas through object storage. Threat
 
 Where "review only" appears, no test in this project can show that part of the control.
 
-| # | Threat | Kind | Control | How it is tested | To be verified in (milestone) |
+| # | Threat | Kind | Control | How it will be tested | To be verified in (milestone) |
 |---|---|---|---|---|---|
 | 1 | A forged bank credit notification creates money. | Spoofing | HMAC signature (a keyed hash) over the call, with the bank's message id and a five-minute window. Reconciliation opens `MISSING_AT_BANK` for a credit that is on no statement. That detects a forgery after a day or more; it does not prevent it. | Tests: bad signature refused; a credit with no statement line opens a break | 3, 4 |
 | 2 | A captured marketplace request is replayed. | Spoofing | Five-minute window. The signature covers the method, path with query, `Idempotency-Key` and a hash of the body. The key's alphabet has no dot, so the signed string reads one way only. A replay has no second effect. | Test: replayed, altered and malformed-key requests | 3 |
@@ -62,7 +62,7 @@ Where "review only" appears, no test in this project can show that part of the c
 | 10 | The journal is altered in the database. | Tampering | The application roles cannot update or delete journal rows. Migrations run under a separate role. The invariant checker recomputes balances from postings. Backups with a restore drill. | Role tests; invariant checker; restore drill | 2, 5 |
 | 11 | Sensitive data leaks into logs, traces, events or webhooks. | Information disclosure | The rules in [the sensitive data table](#sensitive-data). Request and response bodies are never logged. Logs have an allow-list of fields. | Scan of logs, spans, topics and webhook payloads for account-number patterns | 3, 4, 5 |
 | 12 | Sensitive data is read from a stolen database copy. | Information disclosure | Envelope encryption of account numbers and API secrets with KMS (a data key per value, itself encrypted by KMS). Only the last four digits of an account number in clear. | Test: stored rows hold no clear value. Key policy: review only | 3, 4 |
-| 13 | A secret is committed to the public repository or exposed in CI. | Information disclosure | Secret scanning with push protection. Environment files ignored. Secrets kept in CI's secret store. Pull requests from forks get no secrets. No workflow checks out pull-request code under `pull_request_target`. No long-lived cloud credentials exist. | Secret scan; workflow settings are review only | 1 |
+| 13 | A secret is committed to the public repository or exposed in CI. | Information disclosure | Secret scanning with push protection. Environment files ignored. Secrets kept in CI's secret store. Pull requests from forks get no secrets. No workflow checks out pull-request code under `pull_request_target`. No credential for a real cloud is needed. The LocalStack token is kept as a CI secret. | Secret scan; workflow settings are review only | 1 |
 | 14 | A dependency or build step is compromised. | Tampering | Automated dependency updates and review. Workflow actions pinned by commit. Software bill of materials. Build provenance attestations. Small base images. | Dependency scan; the rest is review only | 1, 6 |
 | 15 | The edge is flooded. | Denial of service | Rate limits per marketplace. Body size limits. Timeouts. Bounded pools and queues. Kafka absorbs bursts. | Load test; over-limit and oversize requests refused | 3, 5 |
 | 16 | A poison message (one that always fails) blocks a partition. | Denial of service | A permanent error is tried five times, then the message goes to the dead-letter topic with an alert. After the fix, a redrive (publishing dead letters to their topic again) is run. A dependency error is retried and does not dead-letter. SQS has the same limit and a dead-letter queue. | Test: a poison message dead-letters; redrive | 3, 4 |
@@ -93,7 +93,7 @@ On threat 26: a real deployment would require a second operator.
 
 | Data | Stored in | Protection | Must never appear in |
 |---|---|---|---|
-| Payout destination account number | `payments`: `payout_destinations`, `bank_instructions` | Envelope encryption with KMS. Last four digits in clear. | Logs, traces, events, webhooks, idempotency records, API responses |
+| Payout destination account number | `payments`: `payout_destinations`, `bank_instructions`. `recon`: `statement_lines` (the receiver of a debit). The statement file in S3 | Envelope encryption with KMS. Last four digits in clear. | Logs, traces, events, webhooks, idempotency records, API responses |
 | Sender account of a bank credit | `payments`: `bank_credits`, and `bank_instructions` for a refund. `recon`: `statement_lines` | Envelope encryption with KMS. Last four digits in clear. | Logs, traces, events, webhooks, idempotency records, API responses |
 | Statement files | S3 | Bucket encryption with KMS | Logs |
 | Statement narrative | `recon` | Not shown to marketplaces | Logs, events |

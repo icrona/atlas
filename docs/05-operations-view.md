@@ -187,7 +187,9 @@ Further alerts, each with its own runbook:
 | No statement for a date has arrived by 10:00 the next day |
 | `SUSPENSE` is below zero (at once), or not zero for 24 hours |
 | `SUSPENSE` does not equal unmatched credits minus unmatched debits plus the write-off net (at once) |
-| An unmatched debit has been open for 24 hours |
+| An unmatched debit has been open for 24 hours, unless the write-off of a settle cancelled it |
+| No comparison of the shortfall figures has completed for 15 minutes |
+| The ledger answers `BANK_REFERENCE_ALREADY_RECORDED` to a step that is not for a statement line |
 | The write-off net changes |
 | An operator binds an admin to a marketplace that already has an API key |
 | An operator unbinds a marketplace's last admin |
