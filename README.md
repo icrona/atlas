@@ -3,7 +3,10 @@
 A small, production-shaped payments platform with a double-entry ledger at its core: Java and Go services, a web
 console, end-to-end tests, observability and infrastructure as code.
 
-**Status:** Phase 0, design. There is no application code yet. The design is being written in [`docs/`](docs/).
+**Status:** Phase 0, design. There is no application code yet. The design is written and under review: start at
+[`docs/README.md`](docs/README.md).
+
+Atlas is a demonstration system. It moves no real money and talks to a simulated bank.
 
 ## How this project is built
 
@@ -19,6 +22,7 @@ owner chooses the problem, makes the design decisions, reviews every change and 
 | Path | What it holds |
 |---|---|
 | `services/` | Backend services, in Java and Go, one folder per bounded context |
+| `sim/` | Simulated external systems, such as the bank |
 | `web/` | The React console |
 | `contracts/` | protobuf, OpenAPI and event schemas |
 | `e2e/` | End-to-end tests |
