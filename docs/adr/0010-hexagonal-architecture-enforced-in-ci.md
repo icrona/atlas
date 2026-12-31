@@ -1,6 +1,6 @@
 # ADR-0010: Hexagonal architecture enforced in CI
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-31
 
 ## Context
@@ -23,6 +23,10 @@ Apply it in proportion:
 - `ledger` and `payments` use full tactical domain-driven design: aggregates, repositories as ports, domain events.
 - The Go services keep ports and adapters with plain structs and skip the ceremony.
 - `bank-sim` is a simple layered program with no hexagon.
+
+In `ledger` and `payments`, the database is reached through a tenant unit of work or a platform unit of work
+([database roles](../03-architecture.md#46-database-roles)). The architecture rules allow the platform one only in a
+named list of use cases.
 
 ## Consequences
 
