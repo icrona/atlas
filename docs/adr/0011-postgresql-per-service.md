@@ -11,7 +11,10 @@ little memory.
 ## Decision
 
 - PostgreSQL for every service.
-- One database and one role per service. Locally, one server holds the five databases.
+- One database per service, used by that service alone. Locally, one server holds the five databases.
+- A service connects with its own roles and no other service's. It may hold more than one where privileges differ:
+  `ledger` has a role for migrations, a role for posting entries and a role for queries
+  ([ADR-0014](0014-identity-tenancy-and-isolation.md)).
 - Java: jOOQ for SQL-first typed queries with explicit locking, and Flyway for plain SQL migrations.
 - Go: pgx with sqlc for generated typed queries, and goose for migrations.
 - No object-relational mapper.

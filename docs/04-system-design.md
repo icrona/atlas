@@ -874,7 +874,7 @@ flowchart LR
 | Topic | Key | Published by | Consumed by |
 |---|---|---|---|
 | `ledger.entries.v1` | entry id | `ledger` | `recon` |
-| `payments.events.v1` | payment id or payout id | `payments` | `webhook-dispatcher`, `edge-api` |
+| `payments.events.v1` | The id of the aggregate the event is about: payment id, payout id, or seller id for `PayoutDestinationChanged` | `payments` | `webhook-dispatcher`, `edge-api` |
 | `recon.events.v1` | statement id | `recon` | `edge-api` |
 
 - Each topic has a dead-letter topic with the suffix `.dlq`.
