@@ -12,7 +12,8 @@ console users, the bank and the internal services all need to be identified.
 
 **Marketplace API**
 - A key id and a signing secret. Requests are signed with HMAC (a keyed hash) and accepted within a five-minute window.
-- Every mutating request carries `Idempotency-Key`.
+- Every mutating request carries `Idempotency-Key`, and the signature covers it. A captured request cannot be replayed
+  under a new key.
 - The secret is stored encrypted and shown once.
 
 **Console**
@@ -31,8 +32,12 @@ console users, the bank and the internal services all need to be identified.
 
 **Data**
 - Every tenant-owned row carries `marketplace_id`.
-- PostgreSQL row-level security in `ledger` and `payments` is the second line of defence.
-- Platform accounts are visible to operators only.
+- PostgreSQL row-level security in `ledger` and `payments` is the second line of defence. It guards every query made
+  on behalf of a marketplace.
+- Platform accounts, such as `BANK_SAFEGUARDING`, cannot be read through a marketplace's queries. Operators can read
+  them.
+- Posting an entry runs under its own database role, which may also update platform accounts, because one entry
+  touches a marketplace's account and a platform account together. It is one small, heavily tested code path.
 
 Mutual TLS between services is a stretch goal in milestone 6.
 

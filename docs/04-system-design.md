@@ -32,8 +32,10 @@ The API is REST under `/v1`. It is written first in OpenAPI, in `contracts/`, an
 - **Amounts** are `{"amount": 10000, "currency": "SGD"}`: a whole number of minor units (here, cents). This is 100.00.
 - **Errors** use RFC 9457 problem details, a standard JSON shape for HTTP errors.
 - **Marketplace credentials** are a key id and a signing secret. The secret never travels.
-- **Signature.** Each request carries `Atlas-Signature: t=<unix time>,v1=<HMAC-SHA256 of "t.method.path.body">`. HMAC is
-  a signature made with a shared secret. A request outside a five-minute window is rejected.
+- **Signature.** Each request carries
+  `Atlas-Signature: t=<unix time>,v1=<HMAC-SHA256 of "t.method.path.idempotency-key.body">`. HMAC is a signature made
+  with a shared secret. A request outside a five-minute window is rejected. The signature covers the `Idempotency-Key`,
+  so a captured request cannot be replayed under a new key.
 - **Idempotency.** Every mutating request must carry `Idempotency-Key`.
 - **Bank calls** into Atlas are signed too. `edge-api` verifies them and forwards to `payments`.
 
@@ -177,6 +179,8 @@ stateDiagram-v2
     REQUESTED --> RESERVED: "payout-reserve"
     RESERVED --> SUBMITTED: "bank accepted"
     RESERVED --> UNKNOWN: "timeout or server error"
+    RESERVED --> SETTLED: "bank confirms (payout-settle)"
+    RESERVED --> RETURNED: "bank rejects (payout-return)"
     UNKNOWN --> SUBMITTED: "enquiry, bank is working on it"
     UNKNOWN --> RESERVED: "enquiry, never received"
     SUBMITTED --> SETTLED: "bank confirms (payout-settle)"
@@ -189,6 +193,8 @@ stateDiagram-v2
 ```
 
 - A timeout is neither a failure nor a success.
+- A final answer from the bank, settled or rejected, is accepted in `RESERVED`, `SUBMITTED` or `UNKNOWN`. This covers a
+  bank that rejects the instruction outright, and a status that arrives before the acceptance was saved.
 - Retrying is safe only because the same idempotency key is sent.
 - A payout that stays `UNKNOWN` past a time limit raises an alert and joins the attention queue.
 - The statement is the final judge. See [ADR-0012](adr/0012-unknown-bank-outcomes-are-a-state.md).
@@ -390,7 +396,8 @@ queue.
   for payouts apply, under the refund id.
 - **Worker crash after sending.** The instruction is sent again under the same refund id. The bank does not pay twice.
 - **Status repeated or contradicted.** The claim and the state let one outcome through. A repeat changes nothing.
-- **Status arrives before the acceptance is saved.** It is answered with a retryable error, and the bank sends it again.
+- **Status arrives before the acceptance is saved.** It is applied. A final answer from the bank is accepted in any
+  state before the final ones, and the sender's late save then changes nothing.
 - **A new refund after a return.** It has a new refund id, so it gets new keys.
 
 ### S5: payout, happy path
@@ -444,7 +451,8 @@ If the bank rejects the transfer, `payments` posts `payout-return:{payout id}`: 
 - **Crash between reserve and `RESERVED`.** The step runs again, gets the same entry and saves `RESERVED` with the
   instruction row. Nothing is sent before that row exists.
 - **Crash after sending, before `SUBMITTED`.** The worker sends again under the same payout id.
-- **Status arrives while still `RESERVED`.** It is answered with a retryable error, and the bank sends it again.
+- **Status arrives while still `RESERVED`.** It is applied. A final answer from the bank is accepted in any state
+  before the final ones, and the sender's late save of `SUBMITTED` then changes nothing.
 - **Status repeated.** `SETTLED` and `RETURNED` are final, and the settle key allows one entry.
 - **No status ever arrives.** The enquiry scheduler also asks about payouts that have been `SUBMITTED` for too long.
 
@@ -912,7 +920,7 @@ to the statement line.
 |---|---|
 | `INGEST` | Replays the bank's fact through the normal Payments path: a missed credit as a bank credit, a missed debit as a settled transfer status. |
 | `ADJUST` | Posts a `recon-adjust:{break id}` entry through `SUSPENSE`. |
-| `EXPLAINED` | Posts no entry and records a written reason. |
+| `EXPLAINED` | Posts no entry and records a written reason. Allowed only for a difference that needs no entry: a line the bank repeated in the file, or a timing difference that a later statement closes. |
 
 ### Proofs
 
@@ -922,6 +930,9 @@ Each statement must pass two proofs:
    account. Postings still inside the grace period are listed as timing differences. `recon` computes the ledger side
    from its own table of bank postings, which holds each posting's time. The invariant checker separately proves that
    this table equals the ledger's own postings on that account.
+
+A lasting money difference must be closed with `INGEST` or `ADJUST`. If one is marked `EXPLAINED` instead, proof 2 fails
+on the next statement and a new break opens.
 
 ### Webhooks
 

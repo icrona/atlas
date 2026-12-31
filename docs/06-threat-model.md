@@ -44,7 +44,7 @@ flowchart TB
 | # | Threat | Kind | Control | Verified in |
 |---|---|---|---|---|
 | 1 | A forged bank credit notification creates money. | Spoofing | HMAC signature (a keyed hash) and timestamp on bank calls. Reconciliation flags any credit that never appears on a statement as `MISSING_AT_BANK`. | M3, M4 |
-| 2 | A captured marketplace request is replayed. | Spoofing | Five-minute signature window plus `Idempotency-Key`. | M3 |
+| 2 | A captured marketplace request is replayed. | Spoofing | Five-minute signature window. The signature covers `Idempotency-Key`, so a replay cannot carry a new key and has no second effect. | M3 |
 | 3 | A signing secret leaks from storage. | Information disclosure | Secrets encrypted with KMS (the cloud key service) and shown once. Rotation and revocation. The secret never travels on the wire. | M3, M6 |
 | 4 | One marketplace reads or moves another's money by guessing identifiers. | Elevation of privilege | Tenant taken only from the credential. Every query scoped. Row-level security in `ledger` and `payments`. A test per endpoint. | M2, M3, M6 |
 | 5 | Two racing requests pay out the same money twice. | Tampering | Reservation in the ledger under row locks (I3). Idempotency keys. | M2, M3 |

@@ -248,4 +248,6 @@ The diagrams are in [the system design](04-system-design.md).
 | `PayoutSettled` | Payments | Notifications | `payout.settled` |
 | `PayoutReturned` | Payments | Notifications | `payout.returned` |
 | `PayoutOutcomeUnknown` | Payments | Operator attention queue | |
+| `RefundOutcomeUnknown` | Payments | Operator attention queue | |
+| `PayoutDestinationChanged` | Payments | Notifications | `seller.payout_destination_changed` |
 | `BreakOpened`, `BreakResolved` | Reconciliation | Operator attention queue | |
