@@ -1,3 +1,3 @@
 # Web console
 
-The React and TypeScript console. Arrives with milestone 1.
+This folder will hold the React and TypeScript console, from milestone 1.

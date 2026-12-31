@@ -1,3 +1,3 @@
 # Services
 
-Backend services, one folder per bounded context. The split is decided in Phase 0 and recorded in `docs/adr/`.
+This folder will hold the backend services, one folder per bounded context. The split is in `docs/adr/`.

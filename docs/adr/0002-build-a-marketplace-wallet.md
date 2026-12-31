@@ -1,6 +1,6 @@
 # ADR-0002: Build a marketplace wallet
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-31
 
 ## Context
@@ -10,14 +10,15 @@ enough for one person to build, with little that has to be faked.
 
 ## Decision
 
-Build a wallet and payout platform for marketplaces. It takes a buyer's bank transfer, holds it, releases it to the
-seller minus a fee, pays out, and reconciles with the bank. The reasons are in [the problem](../00-problem.md).
+Build a wallet and payout platform for marketplaces. It will take a buyer's bank transfer, hold it, release it to
+the seller minus a fee, pay out, and reconcile with the bank. The reasons are in [the problem](../00-problem.md).
 
 ## Consequences
 
 - Better: the ledger is at the centre.
 - Better: only one external system, a bank, has to be simulated.
-- Better: it raises three hard problems worth measuring: hot accounts, exactly-once effects and reconciliation.
+- Better: it raises hard problems worth measuring: hot accounts, exactly-once effects, reconciliation and staying
+  correct when a machine is lost.
 - Cost: a bank simulator must be built.
 - Cost: no routing between payment providers is shown.
 

@@ -1,34 +1,61 @@
 # Atlas
 
-A small, production-shaped payments platform with a double-entry ledger at its core: Java and Go services, a web
-console, end-to-end tests, observability and infrastructure as code.
+Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core.
 
-**Status:** Phase 0, design. There is no application code yet. The design is written and under review: start at
-[`docs/README.md`](docs/README.md).
+**Status: design only. Nothing is built yet.**
 
-Atlas is a demonstration system. It moves no real money and talks to a simulated bank.
+It is a demonstration system. It will move no real money and will talk to a simulated bank.
+
+**Four things to read**
+
+1. Exactly once with a bank that times out: [how one instruction takes effect once](docs/04-system-design.md#2-exactly-once)
+   and [a payout with an unknown outcome](docs/04-system-design.md#s6-payout-with-an-unknown-outcome).
+2. [The journal entry recipes](docs/02-domain-model.md#7-journal-entry-recipes): the ledger entry for each business
+   event.
+3. [Reconciliation](docs/04-system-design.md#8-reconciliation-and-webhook-rules) and
+   [the hot account](docs/04-system-design.md#3-how-an-entry-is-posted), the one ledger account that every movement
+   through the bank touches.
+4. [Running as a distributed system](docs/03-architecture.md#7-running-as-a-distributed-system): several instances of
+   every service, and staying correct when one is lost.
+
+```mermaid
+flowchart LR
+    MKT["Marketplace backend"]
+    USERS["Console users<br/>marketplace staff and operators"]
+    ATLAS["Atlas<br/>wallet and payout platform"]
+    BANK["Bank<br/>simulated"]
+
+    MKT -->|"API calls"| ATLAS
+    ATLAS -->|"webhooks"| MKT
+    USERS -->|"console"| ATLAS
+    ATLAS -->|"transfers and enquiries"| BANK
+    BANK -->|"notifications, statement file"| ATLAS
+```
+
+The full design starts at [`docs/README.md`](docs/README.md).
+If you develop for a marketplace, start with the [integration guide](docs/integration-guide.md).
 
 ## How this project is built
 
-Atlas is written by Claude Code, Anthropic's coding agent, under the direction and review of the repository owner. The
-owner chooses the problem, makes the design decisions, reviews every change and operates the result.
+Claude Code, Anthropic's coding agent, writes Atlas under the direction and review of the repository owner. The owner
+chooses the problem, makes the design decisions, reviews every change and will operate the result.
 
-- Decisions are recorded as ADRs in `docs/adr/`.
-- Each milestone is built from a written brief in `docs/handover/`.
+- Decisions are recorded as ADRs (architecture decision records) in [`docs/adr/`](docs/adr/).
+- Each milestone will be built from a written brief in `docs/handover/`.
 - The rules the agent works under are in [`CLAUDE.md`](CLAUDE.md).
 
-## Repository layout
+## Planned layout
 
-| Path | What it holds |
+| Path | What it will hold |
 |---|---|
 | `services/` | Backend services, in Java and Go, one folder per bounded context |
 | `sim/` | Simulated external systems, such as the bank |
 | `web/` | The React console |
 | `contracts/` | protobuf, OpenAPI and event schemas |
 | `e2e/` | End-to-end tests |
-| `infra/` | Docker Compose, Terraform, Helm and observability configuration |
-| `ops/` | Runbooks, game-day scripts and load tests |
-| `docs/` | Problem, scope, domain model, architecture, ADRs, deep dives and postmortems |
+| `infra/` | Docker Compose, Terraform, Helm charts for Kubernetes and observability configuration |
+| `ops/` | The invariant checker, game days (failure drills), runbooks and load tests |
+| `docs/` | The design now. Later also milestone briefs, deep dives and postmortems. |
 
 ## Licence
 

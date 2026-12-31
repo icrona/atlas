@@ -1,11 +1,12 @@
 # ADR-0006: Money as integer minor units
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-31
 
 ## Context
 
-Atlas must never create or lose a cent (I6). Money crosses Java, Go, PostgreSQL, protobuf and JSON. Each has its own
+Atlas must never create or lose a cent (promise I6, [the promises](../00-problem.md#the-promises)). Money will cross
+Java, Go, PostgreSQL, protobuf and JSON. Each has its own
 number types, and a mismatch between any two can change an amount.
 
 ## Decision
@@ -15,7 +16,7 @@ number types, and a mismatch between any two can change an amount.
 - The same shape is used in the domain, the database (`BIGINT`, `CHAR(3)`) and on the wire.
 - `BigDecimal` appears only inside the fee calculation, with explicit half-up rounding, and is converted back at once.
 - The fee is computed once and stored. The seller's share is the amount minus the fee. It is never computed separately.
-- No floating point anywhere. An architecture test on the domain packages enforces it.
+- No floating point anywhere. An architecture test on the domain packages will enforce it.
 - Adding two currencies is an error.
 
 ## Consequences
