@@ -1,0 +1,52 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Operating system and editors
+.DS_Store
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Java and Gradle
+build/
+out/
+.gradle/
+*.class
+hs_err_pid*
+
+# Go
+bin/
+dist/
+*.test
+coverage.out
+
+# Node and the web console
+node_modules/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+
+# Local data and logs
+*.log
+tmp/
+.volumes/
