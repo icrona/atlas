@@ -26,8 +26,23 @@ AWS services on one machine.
 - The free plan is licensed for non-commercial use, which fits a personal showcase.
 - Anyone cloning the repository brings their own free token. The README explains how.
 - A spike (a short experiment) in milestone 1 confirms that the free plan covers every service used, including S3
-  notifications to SQS. If it does not, that piece moves to an open-source emulator or into PostgreSQL, and this ADR
-  is amended.
+  notifications to SQS, when the resources are created by Terraform and when the stack runs in CI. If it does not,
+  that piece moves to an open-source emulator or into PostgreSQL, and this ADR is amended.
+
+## Early check
+
+Run by hand on 2026-12-31, with the AWS CLI inside the container. It is not the milestone 1 spike.
+
+- Setup: the `lstk` CLI 2.1.4 and LocalStack 2026.12.2 on a free account. The CLI reported a valid Community licence.
+- S3: bucket, put and get, default encryption with a KMS key. Passed.
+- SQS: queue, second queue for dead letters, send and receive. Passed.
+- S3 notifications to SQS: an uploaded object produced a message on the queue. Passed.
+- KMS: key, alias, encrypt and decrypt, data key. Passed.
+- Secrets Manager: create and read. Passed.
+- DynamoDB: table, conditional write, duplicate rejected, expiry setting. Passed.
+- Memory: about 600 MiB for the container after the checks.
+- Not checked: Terraform, a run in CI with the token as a secret, keeping state across restarts, redrive to the
+  dead-letter queue, and whether expired DynamoDB items are removed.
 
 ## Consequences
 
