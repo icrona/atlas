@@ -211,9 +211,9 @@ services:
     <<: *service
     profiles: [obs]
     image: ${GRAFANA_IMAGE:?}
-    mem_limit: 384m
+    mem_limit: 256m
     environment:
-      GOMEMLIMIT: 300MiB
+      GOMEMLIMIT: 200MiB
       # No login in milestone 1. The identity provider arrives in milestone 3. The port is bound to this machine only.
       # No account exists: visitors are anonymous viewers, who may explore and may not save.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -228,6 +228,10 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # The image's other data sources are not used, and each would run as a process of its own inside the limit.
+      GF_PLUGINS_DISABLE_PLUGINS: >-
+        cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,
+        grafana-pyroscope-datasource,influxdb,jaeger,mssql,mysql,opentsdb,stackdriver,zipkin
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       # No alerts yet.
       GF_UNIFIED_ALERTING_ENABLED: "false"

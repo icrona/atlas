@@ -11,7 +11,7 @@ The Compose profile `obs`. `make up` starts it with the rest of the stack. Why t
 | `tempo` | Stores traces for 7 days | [`tempo/`](tempo/tempo.yaml) | 192 MB |
 | `prometheus` | Stores metrics for 7 days | [`prometheus/`](prometheus/prometheus.yml) | 192 MB |
 | `loki` | Stores logs for 7 days | [`loki/`](loki/loki.yaml) | 192 MB |
-| `grafana` | Shows all three | [`grafana/provisioning/`](grafana/provisioning/datasources/datasources.yaml) | 384 MB |
+| `grafana` | Shows all three | [`grafana/provisioning/`](grafana/provisioning/datasources/datasources.yaml) | 256 MB |
 
 Only Grafana has a port on the host, on 127.0.0.1. `make down` removes the stored data.
 
@@ -60,8 +60,8 @@ Open <http://127.0.0.1:3000> (the port is `ATLAS_GRAFANA_PORT`). There is no log
 
 - A span's **Logs** link shows that service's log lines of the same trace. A successful request writes none.
 - A log line in Loki has a **Trace** link back.
-- The ledger's readiness check queries the database every 10 seconds. Those queries show up as short traces of their
-  own.
+- The container health check calls the ledger's `/readyz` every 10 seconds, and it queries the database. Each call
+  is a short trace of its own, named `GET /readyz`.
 
 `make trace-check` asserts the path of one request. It finds the trace by searching, because the `X-Trace-Id` header
 does not exist yet.

@@ -81,7 +81,7 @@ make down && make up
 | `tempo` | 192 MB |
 | `prometheus` | 192 MB |
 | `loki` | 192 MB |
-| `grafana` | 384 MB |
+| `grafana` | 256 MB |
 
 - Each one runs as a non-root user, with a read-only root file system, no capabilities and `no-new-privileges`.
 - They restart unless you stop them. `ledger-migrate` never restarts.
