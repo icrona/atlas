@@ -8,3 +8,14 @@
 !contracts/proto/
 !services/ledger/build.gradle.kts
 !services/ledger/src/main/
+!contracts/buf.gen.yaml
+!contracts/buf.yaml
+!contracts/openapi/
+!tools/generate-go.sh
+!services/edge-api/go.mod
+!services/edge-api/go.sum
+!services/edge-api/oapi-codegen.yaml
+!services/edge-api/cmd/
+!services/edge-api/internal/
+# Made by the build itself.
+services/edge-api/internal/gen/
