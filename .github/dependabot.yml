@@ -9,3 +9,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: gomod
+    directory: /services/edge-api
+    schedule:
+      interval: weekly
