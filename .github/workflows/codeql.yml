@@ -1,0 +1,82 @@
+# Code scanning with CodeQL. It is separate from the "pr" workflow and not part of "gate". It needs no secret.
+name: codeql
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Mondays, so that new queries also reach code that did not change.
+    - cron: '27 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: go
+            build-mode: manual
+          - language: java-kotlin
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: services/edge-api/go.mod
+          cache-dependency-path: services/edge-api/go.sum
+      # Before CodeQL starts, so that the build of the generators is not traced.
+      - name: Generate the Go code
+        if: matrix.language == 'go'
+        run: make generate-go
+
+      - name: Read the version pins
+        if: matrix.language == 'java-kotlin'
+        run: grep '^JDK_VERSION=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: ${{ env.JDK_VERSION }}
+          cache: gradle
+
+      - uses: github/codeql-action/init@v4 # needs SHA pin
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the Go module
+        if: matrix.language == 'go'
+        run: go build ./...
+        working-directory: services/edge-api
+      # Gradle generates the code from contracts/ and the migrations, then compiles. No cache and no daemon, so that
+      # CodeQL sees the compiler run.
+      - name: Build the Java code
+        if: matrix.language == 'java-kotlin'
+        run: ./gradlew --no-daemon --no-build-cache testClasses
+
+      - uses: github/codeql-action/analyze@v4 # needs SHA pin
+        with:
+          category: /language:${{ matrix.language }}
