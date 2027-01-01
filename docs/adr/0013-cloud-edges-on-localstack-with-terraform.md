@@ -41,6 +41,11 @@ LocalStack emulates AWS services on one machine.
   fixed KMS key material survives a restart. If a service is not covered, that piece moves to an open-source emulator
   or into PostgreSQL, and this ADR is amended.
 - An earlier check by hand is recorded in [the spike note](../spikes/0001-localstack-free-plan.md).
+- Milestone 1 spike (2027-01-01, [spike note 0002](../spikes/0002-localstack-through-terraform.md)): the free plan
+  covers the S3, SQS, KMS and Secrets Manager resources created by Terraform, including notifications and redrive. A
+  value encrypted before a LocalStack restart decrypts after Terraform is applied again. One change to the rule below:
+  the `_custom_key_material_` tag does not work from Terraform, so the fixed material is imported with
+  `aws_kms_external_key`. The `_custom_id_` tag still fixes the id. Not yet checked: the run in CI.
 
 ### What the free plan leaves out
 
