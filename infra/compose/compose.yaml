@@ -246,7 +246,28 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "--fail", "--silent", "--noproxy", "*", "http://127.0.0.1:3000/api/health"]
 
-  # --- ui: the console. Slice 7. No service yet. ---
+  # --- ui: the console ---
+
+  # Static files, and /dev/v1/ forwarded to edge-api. It starts without edge-api.
+  console:
+    <<: *service
+    profiles: [ui]
+    image: atlas/console
+    build:
+      context: ../..
+      dockerfile: web/Dockerfile
+      args:
+        # Built into the page. Empty: the bank safeguarding account.
+        VITE_ATLAS_ACCOUNT_ID: ${ATLAS_CONSOLE_ACCOUNT_ID-}
+    # Memory budget: about 50 MB.
+    mem_limit: 64m
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${ATLAS_CONSOLE_PORT:?}:8080"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]
 
   # --- cloud: LocalStack and the Terraform apply. Slice 8. No service yet. It joins core when a service first needs it. ---
 
