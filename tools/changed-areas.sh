@@ -31,9 +31,11 @@ while IFS= read -r path; do
     .github/*) workflows=true ;;
     # Shared tooling. Every job that uses it must run.
     Makefile | versions.env | tools/*) workflows=true ;;
-    services/ledger/* | services/payments/* | *.gradle.kts | gradle/* | gradlew*) java=true ;;
+    services/ledger/* | services/payments/* | *.gradle.kts | gradle/* | gradle.properties | gradlew* | .dockerignore) java=true ;;
     services/edge-api/* | services/recon/* | services/webhook-dispatcher/* | sim/* | ops/invariant-checker/* | go.work*) go=true ;;
     web/*) web=true ;;
+    # The Java build generates code from the protobuf files.
+    contracts/proto/*) contracts=true java=true ;;
     contracts/*) contracts=true ;;
     infra/terraform/*) terraform=true ;;
     e2e/*) e2e=true ;;

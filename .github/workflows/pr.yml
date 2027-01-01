@@ -65,10 +65,32 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: make lint-contracts
 
+  java:
+    name: java
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version pins
+        run: grep '^JDK_VERSION=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JDK_VERSION }}
+          cache: gradle
+      - name: Check formatting and architecture rules
+        run: make lint-java
+      - name: Run the tests
+        run: make test-java
+
   # Every area job must be listed in "needs". A skipped job passes: its area did not change.
   gate:
     name: gate
-    needs: [changes, docs, contracts]
+    needs: [changes, docs, contracts, java]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
