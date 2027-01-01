@@ -37,22 +37,27 @@ If you develop for a marketplace, start with the [integration guide](docs/integr
 
 ## Run what exists
 
-Today two services run with PostgreSQL and a telemetry stack: `edge-api` (Go) reads a balance from `ledger` (Java)
-over gRPC. There is one development route. You need Docker with the Compose plugin, `make` and `curl`. `make smoke` and
-`make trace-check` also need Python 3.
+Today a console page, two services, PostgreSQL and a telemetry stack run: the page shows a balance that `edge-api`
+(Go) reads from `ledger` (Java) over gRPC. You need Docker with the Compose plugin, `make` and `curl`. `make smoke` and
+`make trace-check` also need Python 3. `make e2e` needs Node and [a browser download](e2e/README.md).
 
 ```sh
 make up      # build, start and wait until healthy; the first build takes several minutes
 curl -i http://127.0.0.1:8080/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
 make smoke   # check the running stack
 make trace-check  # check that one request is one trace
+make e2e     # open the console in a browser and check the balance
 make down    # remove the containers and their data
 ```
 
-Grafana is at <http://127.0.0.1:3000>, with no login: [how to find a trace](infra/observability/README.md).
-`make up-core` starts the stack without telemetry.
+The console is at <http://127.0.0.1:8090>. It shows the balance of the bank safeguarding account, `0.00 SGD`, because
+no money moves yet. It has no login.
 
-The rest of milestone 1 is not built yet: no console, no Terraform or LocalStack, and no `X-Trace-Id` header. More: [the Compose stack](infra/compose/README.md).
+Grafana is at <http://127.0.0.1:3000>, with no login: [how to find a trace](infra/observability/README.md).
+`make up-core` starts the stack without the console and telemetry.
+
+The rest of milestone 1 is not built yet: no Terraform or LocalStack, and no `X-Trace-Id` header. More:
+[the Compose stack](infra/compose/README.md), [the console](web/README.md).
 
 ## How this project is built
 

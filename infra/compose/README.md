@@ -4,12 +4,13 @@ Run the `make` targets from the repository root.
 
 | Command | Does |
 |---|---|
-| `make up` | Builds the images, starts the `core` and `obs` profiles and waits until they are healthy |
-| `make up-core` | The same with `core` only. The services export no telemetry. |
+| `make up` | Builds the images, starts the `core`, `obs` and `ui` profiles and waits until they are healthy |
+| `make up-core` | The same with `core` only: no console, and the services export no telemetry |
 | `make ps` | Lists the containers |
 | `make logs` | Shows the last log lines. `make logs ARGS=--follow` keeps reading. |
 | `make smoke` | Checks the running stack. It stops and restarts `ledger` and `postgres`. |
 | `make trace-check` | Checks that one request is one trace across both services and the database. Needs `make up`. |
+| `make e2e` | Opens the console in a browser and checks the balance. Needs `make up` and [Node](../../e2e/README.md). |
 | `make down` | Removes the containers and volumes of the project `atlas`, and nothing else |
 
 For any other Compose command use `tools/compose.sh`, for example `tools/compose.sh --profile core restart ledger`.
@@ -18,7 +19,7 @@ It sets the project name and reads `versions.env` and `dev.env`.
 A service gets its telemetry endpoint from `make up`. If Compose recreates `ledger` or `edge-api` by hand, export
 `ATLAS_OTLP_ENDPOINT=http://otel-collector:4318` first, or it runs without telemetry.
 
-`make up-core` after `make up` leaves the `obs` containers running. Use `make down` first for the lean stack alone.
+`make up-core` after `make up` leaves the `obs` and `ui` containers running. Use `make down` first for the lean stack alone.
 
 ## Profiles
 
@@ -26,7 +27,7 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 |---|---|---|
 | `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-api` | Built |
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
-| `ui` | The console | Not yet |
+| `ui` | [The console](../../web/README.md) | Built |
 | `cloud` | LocalStack and the Terraform apply | Not yet |
 
 The [design](../../docs/05-operations-view.md#6-compose-profiles) puts LocalStack in `core`, because later services
@@ -39,6 +40,7 @@ the LocalStack token for now.
 2. `ledger-migrate` applies the migrations under the migrator role, and exits.
 3. `ledger` starts only after the migration succeeded.
 4. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
+5. `console` waits for nothing. Without `edge-api` the page shows an error.
 
 ## Ports
 
@@ -46,13 +48,14 @@ All on 127.0.0.1. Change a port in `dev.env`, or set the variable in your shell.
 
 | Port | Variable | Is |
 |---|---|---|
+| 8090 | `ATLAS_CONSOLE_PORT` | The console, with `ui` |
 | 8080 | `ATLAS_EDGE_API_PORT` | `edge-api` API |
 | 8082 | `ATLAS_EDGE_API_OPS_PORT` | `edge-api` operations: `/livez`, `/readyz` |
 | 8081 | `ATLAS_LEDGER_OPS_PORT` | `ledger` operations |
 | 15432 | `ATLAS_POSTGRES_PORT` | PostgreSQL, for debugging |
 | 3000 | `ATLAS_GRAFANA_PORT` | Grafana, with `obs` |
 
-Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`.
+Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`, `edge-api:8080`.
 
 ## Configuration
 
@@ -77,6 +80,7 @@ make down && make up
 | `ledger` | 512 MB |
 | `ledger-migrate` | 384 MB, and it exits |
 | `edge-api` | 64 MB |
+| `console` | 64 MB |
 | `otel-collector` | 128 MB |
 | `tempo` | 192 MB |
 | `prometheus` | 192 MB |
