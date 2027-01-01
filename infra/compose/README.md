@@ -19,11 +19,12 @@ It sets the project name and reads `versions.env` and `dev.env`.
 |---|---|---|
 | `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-api` | Built |
 | `obs` | The telemetry stack | Not yet |
-| `web` | The console | Not yet |
+| `ui` | The console | Not yet |
 | `cloud` | LocalStack and the Terraform apply | Not yet |
 
-The [design](../../docs/05-operations-view.md#6-compose-profiles) has other profile names (`ui`) and puts LocalStack in
-`core`, because later services need it. No service needs it in milestone 1.
+The [design](../../docs/05-operations-view.md#6-compose-profiles) puts LocalStack in `core`, because later services
+need it. No service needs it in milestone 1, so it has its own profile until one does. That keeps `make up` free of
+the LocalStack token for now.
 
 ## Start order
 

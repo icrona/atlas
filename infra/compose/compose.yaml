@@ -121,9 +121,9 @@ services:
 
   # --- obs: the telemetry stack (Collector, Tempo, Prometheus, Loki, Grafana). Slice 6. No service yet. ---
 
-  # --- web: the console. Slice 7. No service yet. ---
+  # --- ui: the console. Slice 7. No service yet. ---
 
-  # --- cloud: LocalStack and the Terraform apply. Slice 8. No service yet. ---
+  # --- cloud: LocalStack and the Terraform apply. Slice 8. No service yet. It joins core when a service first needs it. ---
 
 networks:
   default:
