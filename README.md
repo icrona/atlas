@@ -75,7 +75,7 @@ make up
 ```
 
 The first build is slow. It took about 16 minutes on an Intel laptop with the base images already downloaded, and a
-later start about 3 minutes. `make up` ends with the addresses and a `curl` line to try. No token and no
+later start between 40 seconds and 3 minutes. `make up` ends with the addresses and a `curl` line to try. No token and no
 `.env` file are needed for it.
 
 | What | Where |

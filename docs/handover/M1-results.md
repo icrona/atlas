@@ -30,7 +30,7 @@ What proves each [acceptance test of the brief](M1.md#acceptance-tests), and wha
 - Needed for `make up`, `make down`: Docker with the Compose plugin, `make`, `git`, `bash`, `curl`.
 - `make smoke` and `make trace-check` also need Python 3. `make e2e` also needs Node and the Chromium download.
 - No `.env`, no JDK, no Go, no Terraform.
-- About 13 minutes to build the three Atlas images with no cache, then about 3 minutes for `make up`. The base images
+- About 13 minutes to build the three Atlas images with no cache, then 40 seconds to 3 minutes for `make up`. The base images
   were already downloaded.
 - With Colima, the clone must be under the home folder.
 
