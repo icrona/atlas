@@ -1,6 +1,6 @@
 # Atlas documentation
 
-**Status: design approved. Milestone 1 is being built. Nothing runs yet.**
+**Status: design approved. Milestone 1 is being built. The root README says what runs today.**
 
 Read in this order.
 
