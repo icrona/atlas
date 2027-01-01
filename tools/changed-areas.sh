@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# The area variables are read by name at the end, with ${!area}.
+# shellcheck disable=SC2034
 # Says which areas of the repository changed since a base commit.
 # Usage: tools/changed-areas.sh <base>
 # Prints one "area=true|false" line per area, ready for $GITHUB_OUTPUT.
