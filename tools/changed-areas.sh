@@ -33,15 +33,15 @@ while IFS= read -r path; do
     # Shared tooling. Every job that uses it must run.
     Makefile | versions.env | tools/*) workflows=true ;;
     services/ledger/* | services/payments/* | *.gradle.kts | gradle/* | gradle.properties | gradlew*) java=true ;;
-    # Both image builds use it.
-    .dockerignore) java=true go=true ;;
+    # Every image build uses it.
+    .dockerignore) java=true go=true web=true ;;
     services/edge-api/* | services/recon/* | services/webhook-dispatcher/* | sim/* | ops/invariant-checker/* | go.work*) go=true ;;
     web/*) web=true ;;
-    # The Java and Go builds generate code from the contracts.
+    # The Java, Go and console builds generate code from the contracts.
     contracts/*) contracts=true java=true go=true ;;
     infra/terraform/*) terraform=true ;;
     e2e/*) e2e=true ;;
-    # The smoke job starts the stack. A change to a Dockerfile already runs it, as a Java or Go change.
+    # The smoke job starts the stack. A change to a Dockerfile already runs it, as a Java, Go or web change.
     infra/compose/* | infra/observability/*) compose=true ;;
   esac
 done <<<"$changed"
