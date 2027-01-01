@@ -44,6 +44,14 @@ linters:
           deny:
             - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
               desc: adapters reach each other through app only
+        adapter-telemetry:
+          list-mode: lax
+          files: ["**/internal/adapter/telemetry/**"]
+          allow:
+            - github.com/icrona/atlas/services/edge-api/internal/adapter/telemetry
+          deny:
+            - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
+              desc: adapters reach each other through app only
 
 formatters:
   enable:

@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/icrona/atlas/services/edge-api/internal/adapter/telemetry"
 	"github.com/icrona/atlas/services/edge-api/internal/config"
 )
 
@@ -33,12 +35,34 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx, stop := signalContext(context.Background())
-	defer stop()
-	if err := serve(ctx, cfg, logger); err != nil {
+	if err := runUntilStopped(cfg, logger.Handler()); err != nil {
 		logger.Error("edge-api failed", "error", err.Error())
 		os.Exit(1)
 	}
+}
+
+// telemetryFlushTimeout is how long the last telemetry may take to leave. With the time to finish requests it stays
+// under the 40 seconds after which the container is killed.
+const telemetryFlushTimeout = 5 * time.Second
+
+// runUntilStopped sets up telemetry, serves until the process is told to stop, and sends what telemetry is still buffered.
+func runUntilStopped(cfg config.Config, stdout slog.Handler) error {
+	ctx, stop := signalContext(context.Background())
+	defer stop()
+
+	logger, shutdown, err := telemetry.Start(ctx, cfg.OTLPEndpoint != "", stdout)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
+		defer cancel()
+		if err := shutdown(flush); err != nil {
+			slog.New(stdout).Warn("sending the last telemetry", "error", err.Error())
+		}
+	}()
+
+	return serve(ctx, cfg, logger)
 }
 
 // signalContext ends when the process is told to stop.

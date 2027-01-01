@@ -65,5 +65,6 @@ domain internal/domain/wrong/wrong.go
 app internal/app/wrong/wrong.go
 adapter-http internal/adapter/http/wrong/wrong.go
 adapter-grpc internal/adapter/grpc/wrong/wrong.go
+adapter-telemetry internal/adapter/telemetry/wrong/wrong.go
 RULES
 echo "The wrong imports were refused."

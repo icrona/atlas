@@ -54,3 +54,18 @@ func TestOnlyLocalAndCIHaveDevRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestTelemetryExportNeedsAnEndpoint(t *testing.T) {
+	values := map[string]string{ProfileVar: "local", LedgerAddrVar: "ledger:9090"}
+	if c, err := Load(env(values)); err != nil || c.OTLPEndpoint != "" {
+		t.Errorf("unset: %q, %v", c.OTLPEndpoint, err)
+	}
+	values[OTLPEndpointVar] = "http://otel-collector:4318"
+	if c, err := Load(env(values)); err != nil || c.OTLPEndpoint != values[OTLPEndpointVar] {
+		t.Errorf("set: %q, %v", c.OTLPEndpoint, err)
+	}
+	values[OTLPEndpointVar] = "otel-collector:4318"
+	if _, err := Load(env(values)); err == nil || !strings.Contains(err.Error(), OTLPEndpointVar) {
+		t.Errorf("without a scheme: %v", err)
+	}
+}

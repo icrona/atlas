@@ -12,6 +12,7 @@ const retryAfterSeconds = "2"
 
 // traceID is the id that error bodies carry. It is empty for now: the X-Trace-Id header and the real id arrive
 // with the owner's issue (milestone 1, "Built by the owner") and with telemetry (slice 6).
+// The span context is now available from the request context (go.opentelemetry.io/otel/trace).
 func traceID(context.Context) string {
 	return ""
 }

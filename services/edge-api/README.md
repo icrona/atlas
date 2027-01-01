@@ -26,6 +26,7 @@ from [`ledger`](../ledger/README.md) over gRPC.
 | `internal/app` | The use case "get balance" and the port to the ledger |
 | `internal/adapter/http` | The REST and operations routes |
 | `internal/adapter/grpc` | The ledger client |
+| `internal/adapter/telemetry` | OpenTelemetry setup and the trace ids in the logs |
 | `internal/config` | Configuration from the environment |
 | `internal/gen` | Generated from `contracts/`. Not committed. |
 
@@ -40,6 +41,10 @@ copy of the module with the wrong imports in [`testdata/boundaries`](testdata/bo
 | `EDGE_API_LEDGER_ADDR` | Required | `host:port` of the ledger's gRPC server, for example `ledger:9090` |
 | `EDGE_API_HTTP_ADDR` | `:8080` | The API port |
 | `EDGE_API_OPS_ADDR` | `:8082` | The operations port |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | Where traces, metrics and logs go (OTLP over HTTP), for example `http://otel-collector:4318`. Empty: nothing is exported. |
+
+When the endpoint is set, the SDK also reads OpenTelemetry's other variables, such as `OTEL_SERVICE_NAME`
+(default `edge-api`) and `OTEL_METRIC_EXPORT_INTERVAL`.
 
 A missing or wrong value stops the start and names the variable.
 
@@ -53,6 +58,15 @@ A missing or wrong value stops the start and names the variable.
   to finish. Then the connection to `ledger` closes.
 - gRPC to `ledger` is plaintext inside the network. Internal tokens arrive in milestone 2.
 - Logs are JSON on standard output. No request or response bodies.
+
+## Telemetry
+
+- Every request on the API port starts a new trace. A caller's `traceparent` is recorded as a link, not used as the
+  parent ([ADR-0015](../../docs/adr/0015-observability-with-opentelemetry-and-grafana.md)). The operations port is not
+  traced.
+- The trace context goes on to `ledger` in the gRPC metadata.
+- Metrics: request duration and count per route and status, and the same for calls to `ledger`.
+- A log line written during a request has `trace_id` and `span_id`. With export on, logs also go over OTLP.
 
 ## Build and test
 
@@ -77,7 +91,6 @@ container and exits 0 or 1.
 
 - The `X-Trace-Id` response header. It is left for the repository owner to build
   ([the brief](../../docs/handover/M1.md#built-by-the-owner)).
-- A real `trace_id`. It is an empty string until the header and telemetry arrive.
-- Traces, and trace ids in the logs.
+- A real `trace_id` in error bodies. It is an empty string until the header arrives.
 - A retry of a call that answered "unavailable" ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
 - Login, signatures, rate limits and the public API.
