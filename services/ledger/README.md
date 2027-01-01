@@ -65,6 +65,8 @@ Two roles, so that the running service cannot change the schema.
 - The migration step is the same program with the argument `migrate`. It applies the migrations and exits:
   `docker run ... atlas/ledger migrate`.
 - The service does not migrate when it starts.
+- The same program with the argument `healthcheck` calls `/readyz` of the instance in the same container and exits 0
+  or 1. The image has no curl or wget.
 
 ## Environment variables
 

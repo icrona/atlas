@@ -6,13 +6,18 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
 /**
- * One program, two uses. With no argument it serves. With {@code migrate} it applies the migrations and exits, so the
- * serving process never needs the migrator's credentials.
+ * One program, three uses. With no argument it serves. With {@code migrate} it applies the migrations and exits, so the
+ * serving process never needs the migrator's credentials. With {@code healthcheck} it asks a running instance whether
+ * it is ready.
  */
 @SpringBootApplication
 public class LedgerApplication {
 
     public static void main(String[] args) {
+        // First, so that the check starts nothing else.
+        if (args.length > 0 && args[0].equals("healthcheck")) {
+            System.exit(HealthCheck.run(System.getenv("LEDGER_OPS_PORT")));
+        }
         // jOOQ's start-up banner is not JSON.
         System.setProperty("org.jooq.no-logo", "true");
         System.setProperty("org.jooq.no-tips", "true");
