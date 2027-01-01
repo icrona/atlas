@@ -51,9 +51,11 @@ LocalStack emulates AWS services on one machine.
 
 Keeping state across restarts is not part of the free plan (LocalStack licensing page, read 2026-12-31). Three rules
 follow.
-- In the local, CI and `kind` profiles, Terraform creates the KMS keys with a fixed key id and fixed key material, using
-  LocalStack's `_custom_id_` and `_custom_key_material_` tags. Applying Terraform again after a restart then gives the
-  same keys, and the encrypted values in the databases stay readable. These tags exist only in LocalStack.
+- In the local, CI and `kind` profiles, Terraform creates the KMS keys with a fixed key id and fixed key material. The id
+  comes from LocalStack's `_custom_id_` tag, which exists only in LocalStack. The material is imported into an
+  external key (`aws_kms_external_key`): the `_custom_key_material_` tag does not work from Terraform (milestone 1
+  spike). Applying Terraform again after a restart then gives the same keys, and the encrypted values in the
+  databases stay readable.
 - Secrets created while running (webhook signing secrets) and queued messages are still lost on a restart. So locally
   the stack starts and stops together, and the way back from a LocalStack restart is a documented reset that wipes the
   databases, LocalStack and the simulated bank's volume together and seeds again.
