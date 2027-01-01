@@ -1,0 +1,6 @@
+# Code generation from the protobuf files. Generated code is not committed.
+# The Java plugins are added with services/ledger, the Go plugins with services/edge-api.
+version: v2
+inputs:
+  - directory: proto
+plugins: []

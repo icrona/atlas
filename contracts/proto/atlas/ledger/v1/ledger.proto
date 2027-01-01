@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package atlas.ledger.v1;
+
+option go_package = "github.com/icrona/atlas/contracts/gen/go/atlas/ledger/v1;ledgerv1";
+option java_multiple_files = true;
+option java_outer_classname = "LedgerProto";
+option java_package = "dev.atlas.contracts.ledger.v1";
+
+// The ledger: the only service that records money.
+service LedgerService {
+  // The balance of one account.
+  // An unknown account answers NOT_FOUND. A malformed id answers INVALID_ARGUMENT.
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+}
+
+// An amount of money.
+message Money {
+  // A whole number of minor units.
+  int64 amount_minor = 1;
+  // ISO 4217, "SGD".
+  string currency = 2;
+}
+
+message GetBalanceRequest {
+  // A UUID.
+  string account_id = 1;
+}
+
+message GetBalanceResponse {
+  // A UUID.
+  string account_id = 1;
+  // The account type, for example BANK_SAFEGUARDING.
+  string type = 2;
+  Money balance = 3;
+}
