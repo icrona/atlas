@@ -5,6 +5,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The root .env is not read: nothing in the stack needs a personal secret yet.
+# The optional root .env holds personal values, today only LOCALSTACK_AUTH_TOKEN. It comes first, so that the
+# development values of dev.env win over the empty entries of a copied .env.example. dev.env must not name the token.
+# ATLAS_ENV_FILE reads another file instead, for example /dev/null to run as someone without a .env.
+env_file=${ATLAS_ENV_FILE:-.env}
+personal=()
+if [[ -e $env_file ]]; then
+  personal=(--env-file "$env_file")
+fi
+
 exec docker compose --project-name atlas --file infra/compose/compose.yaml \
-  --env-file versions.env --env-file infra/compose/dev.env "$@"
+  ${personal[@]+"${personal[@]}"} --env-file versions.env --env-file infra/compose/dev.env "$@"

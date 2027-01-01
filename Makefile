@@ -5,17 +5,23 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up up-core down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web breaking e2e generate \
+.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-terraform breaking e2e generate \
 	generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
 
-up: ## Build and start the stack with console and telemetry, and wait until healthy (needs Docker)
+up: ## Build and start the stack with console and telemetry; with a LocalStack token, the cloud part too
 	tools/up.sh
 
 up-core: ## The same without the console and the telemetry stack
 	tools/up.sh core
+
+cloud-up: ## Start LocalStack and apply Terraform to it (needs LOCALSTACK_AUTH_TOKEN)
+	tools/cloud.sh up
+
+spike: ## Check the cloud resources through real API calls (after "make cloud-up"); restarts LocalStack
+	tools/spike-localstack.sh
 
 down: ## Stop the stack and remove its containers and volumes
 	tools/compose.sh --profile '*' down --volumes --remove-orphans
@@ -40,7 +46,7 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
 
-lint: lint-docs lint-contracts lint-java lint-go lint-web ## Run the linters that exist
+lint: lint-docs lint-contracts lint-java lint-go lint-web lint-terraform ## Run the linters that exist
 
 lint-java: ## Check Java formatting and architecture rules
 	./gradlew spotlessCheck :ledger:test --tests 'dev.atlas.ledger.architecture.*'
@@ -60,6 +66,9 @@ web/node_modules/.package-lock.json: web/package.json web/package-lock.json
 
 e2e/node_modules/.package-lock.json: e2e/package.json e2e/package-lock.json
 	cd e2e && npm ci --no-fund
+
+lint-terraform: ## Format, validate and policy scan of infra/terraform (needs Docker)
+	tools/lint-terraform.sh
 
 lint-docs: ## Check links and anchors in Markdown files
 	python3 tools/check_links.py
