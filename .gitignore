@@ -21,6 +21,8 @@
 # Java and Gradle
 build/
 out/
+# "out" is also a package name in the hexagonal layout.
+!**/src/**/out/
 .gradle/
 *.class
 hs_err_pid*

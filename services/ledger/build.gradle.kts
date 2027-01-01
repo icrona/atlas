@@ -1,0 +1,140 @@
+plugins {
+    java
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.protobuf)
+    alias(libs.plugins.jooq.codegen)
+    alias(libs.plugins.spotless)
+}
+
+group = "dev.atlas"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+dependencies {
+    implementation(platform(libs.spring.boot.bom))
+    implementation(libs.spring.boot.starter.grpc.server)
+    implementation(libs.grpc.protobuf)
+    implementation(libs.grpc.stub)
+    implementation(libs.protobuf.java)
+    implementation(libs.jooq)
+    implementation(libs.flyway.core)
+    implementation(libs.hikari)
+    runtimeOnly(libs.flyway.postgresql)
+    runtimeOnly(libs.postgresql)
+
+    jooqCodegen(libs.jooq.meta.extensions)
+
+    testImplementation(platform(libs.spring.boot.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.assertj)
+    testImplementation(libs.archunit)
+    testImplementation(libs.testcontainers.junit)
+    testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.postgresql)
+    testRuntimeOnly(libs.junit.launcher)
+}
+
+// Java code for the contracts is generated at build time and never committed.
+sourceSets {
+    main {
+        proto {
+            srcDir(rootProject.file("contracts/proto"))
+        }
+    }
+}
+
+val protocArtifact = libs.protobuf.compiler.get().toString()
+val grpcPluginArtifact = libs.grpc.codegen.get().toString()
+
+protobuf {
+    protoc {
+        artifact = protocArtifact
+    }
+    plugins {
+        create("grpc") {
+            artifact = grpcPluginArtifact
+        }
+    }
+    generateProtoTasks {
+        all().configureEach {
+            // Without this option the stubs need the javax.annotation library.
+            plugins.maybeCreate("grpc").option("@generated=omit")
+        }
+    }
+}
+
+// jOOQ reads the migration files themselves, so the build needs no database.
+jooq {
+    configuration {
+        generator {
+            database {
+                name = "org.jooq.meta.extensions.ddl.DDLDatabase"
+                properties {
+                    property {
+                        key = "scripts"
+                        value = "src/main/resources/db/migration/*.sql"
+                    }
+                    property {
+                        key = "sort"
+                        value = "flyway"
+                    }
+                    property {
+                        key = "defaultNameCase"
+                        value = "lower"
+                    }
+                }
+            }
+            target {
+                packageName = "dev.atlas.ledger.adapter.out.persistence.jooq"
+                directory = layout.buildDirectory.dir("generated-sources/jooq").get().asFile.path
+            }
+        }
+    }
+}
+
+sourceSets.main {
+    java.srcDir(tasks.named("jooqCodegen"))
+}
+
+tasks.named("jooqCodegen") {
+    inputs.dir("src/main/resources/db/migration")
+    outputs.dir(layout.buildDirectory.dir("generated-sources/jooq"))
+}
+
+spotless {
+    java {
+        target("src/*/java/**/*.java")
+        palantirJavaFormat(libs.versions.palantir.java.format.get())
+        removeUnusedImports()
+    }
+}
+
+// Tests use the same PostgreSQL image as everything else.
+val postgresImage =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("versions.env"))
+        .asText
+        .map { text -> text.lineSequence().first { it.startsWith("POSTGRES_IMAGE=") }.substringAfter('=') }
+
+tasks.test {
+    useJUnitPlatform()
+    inputs.file("db/init-roles.sh")
+    systemProperty("atlas.postgres.image", postgresImage.get())
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// One runnable jar, with a fixed name for the Dockerfile.
+tasks.bootJar {
+    archiveFileName = "ledger.jar"
+}
+
+tasks.jar {
+    enabled = false
+}
