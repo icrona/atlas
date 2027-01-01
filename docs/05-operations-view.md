@@ -359,21 +359,23 @@ Access on Compose:
 
 ### On a laptop, with Compose
 
-The budget is an 8 GB Docker limit. The figures below are estimates, to be measured in milestone 1. Keycloak's is
-measured in milestone 3a.
+The budget is an 8 GB Docker limit. The estimates were made before any code. Keycloak's is measured in milestone 3a.
 
-| Component | Estimate |
-|---|---|
-| PostgreSQL | 300 MB |
-| Kafka | 800 MB |
-| `ledger` | 450 MB |
-| `payments` | 450 MB |
-| Four Go programs, about 50 MB each | 200 MB |
-| LocalStack | 700 MB |
-| Telemetry | about 1,000 MB |
-| Keycloak | about 750 MB |
-| Console | about 50 MB |
-| **Total** | **about 4.7 GB** |
+| Component | Estimate | Measured in milestone 1 (idle) |
+|---|---|---|
+| PostgreSQL | 300 MB | 49 MiB |
+| Kafka | 800 MB | not built yet |
+| `ledger` | 450 MB | 272 MiB |
+| `payments` | 450 MB | not built yet |
+| Four Go programs, about 50 MB each | 200 MB | `edge-api` 6 MiB; the other three not built yet |
+| LocalStack | 700 MB | 574 MiB |
+| Telemetry | about 1,000 MB | 406 MiB (Grafana 178, Tempo 111, Loki 51, Prometheus 35, Collector 31) |
+| Keycloak | about 750 MB | not built yet |
+| Console | about 50 MB | 2 MiB |
+| **Total** | **about 4.7 GB** | **about 1.3 GiB for what exists** |
+
+Measured on 2027-01-01 with `docker stats --no-stream`, a few minutes after `make up` with the `cloud` profile, on an
+Intel Mac with Docker on Colima, with no requests beyond the health checks. Idle is not load.
 
 - Every container gets a memory limit.
 - The Java services cap their heap as a share of their container's limit.
