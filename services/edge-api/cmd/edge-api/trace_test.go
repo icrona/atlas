@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -75,5 +77,9 @@ func TestACallersTraceIsLinkedAndOursReachesTheLedger(t *testing.T) {
 	}
 	if want := "GET /dev/v1/accounts/{accountId}/balance"; server.Name() != want {
 		t.Errorf("span name %q, want %q", server.Name(), want)
+	}
+	// The trace check searches for the route.
+	if want := attribute.String("http.route", "/dev/v1/accounts/{accountId}/balance"); !slices.Contains(server.Attributes(), want) {
+		t.Errorf("no %s on the server span: %v", want.Key, server.Attributes())
 	}
 }
