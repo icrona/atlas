@@ -1,6 +1,7 @@
 # Atlas documentation
 
-**Status: design approved. Milestone 1 is being built. The root README says what runs today.**
+**Status: design approved. Milestone 1 is built, except the part left to the owner. The root README says what runs,
+and [the milestone 1 results](handover/M1-results.md) say what is proven.**
 
 Read in this order.
 
@@ -17,6 +18,6 @@ Read in this order.
 | [`integration-guide.md`](integration-guide.md) | For a developer at a marketplace: how to sign requests, move money, receive webhooks and handle errors | Design written |
 | [`adr/`](adr/) | One file per architecture decision | Design written |
 | [`spikes/`](spikes/) | Notes on short experiments that inform the design | From Phase 0 |
-| [`handover/`](handover/) | The brief each milestone is built from. [Milestone 1](handover/M1.md) is the first | From milestone 1 |
+| [`handover/`](handover/) | The brief each milestone is built from. [Milestone 1](handover/M1.md) and [its results](handover/M1-results.md) | From milestone 1 |
 | `deep-dives/` | Walkthroughs of the hard problems, with measurements | From milestone 2 |
 | `postmortems/` | Write-ups of the game days (scripted failure drills) | From milestone 2 |
