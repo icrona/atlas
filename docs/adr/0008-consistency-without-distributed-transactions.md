@@ -1,6 +1,6 @@
 # ADR-0008: Consistency without distributed transactions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

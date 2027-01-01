@@ -1,6 +1,6 @@
 # ADR-0016: Delivery with GitHub Actions, Compose and kind
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

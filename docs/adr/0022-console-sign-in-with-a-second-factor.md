@@ -1,6 +1,6 @@
 # ADR-0022: Console sign-in with a second factor
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

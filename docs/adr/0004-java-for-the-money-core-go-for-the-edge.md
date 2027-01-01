@@ -1,6 +1,6 @@
 # ADR-0004: Java for the money core, Go for the edge
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

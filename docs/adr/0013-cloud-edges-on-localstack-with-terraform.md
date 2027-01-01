@@ -1,6 +1,6 @@
 # ADR-0013: Cloud edges on LocalStack with Terraform
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

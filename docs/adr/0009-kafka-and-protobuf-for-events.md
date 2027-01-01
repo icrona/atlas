@@ -1,6 +1,6 @@
 # ADR-0009: Kafka and protobuf for events
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

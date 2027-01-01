@@ -1,6 +1,6 @@
 # ADR-0007: Double-entry ledger with stored balances
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

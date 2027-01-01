@@ -1,6 +1,6 @@
 # ADR-0018: Console as a React single-page app
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

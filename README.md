@@ -2,7 +2,7 @@
 
 Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core.
 
-**Status: design only. Nothing is built yet.**
+**Status: design approved. Milestone 1 is being built. Nothing runs yet.**
 
 It is a demonstration system. It will move no real money and will talk to a simulated bank.
 

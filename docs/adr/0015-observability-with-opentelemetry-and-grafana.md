@@ -1,6 +1,6 @@
 # ADR-0015: Observability with OpenTelemetry and Grafana
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0012: Unknown bank outcomes are a state
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context
