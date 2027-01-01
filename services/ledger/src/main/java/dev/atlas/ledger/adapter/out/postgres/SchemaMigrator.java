@@ -1,4 +1,4 @@
-package dev.atlas.ledger.adapter.out.persistence;
+package dev.atlas.ledger.adapter.out.postgres;
 
 import org.flywaydb.core.Flyway;
 

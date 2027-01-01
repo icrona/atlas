@@ -89,7 +89,7 @@ jooq {
                 }
             }
             target {
-                packageName = "dev.atlas.ledger.adapter.out.persistence.jooq"
+                packageName = "dev.atlas.ledger.adapter.out.postgres.jooq"
                 directory = layout.buildDirectory.dir("generated-sources/jooq").get().asFile.path
             }
         }

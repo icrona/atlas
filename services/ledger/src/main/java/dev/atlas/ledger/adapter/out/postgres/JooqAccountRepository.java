@@ -1,6 +1,6 @@
-package dev.atlas.ledger.adapter.out.persistence;
+package dev.atlas.ledger.adapter.out.postgres;
 
-import static dev.atlas.ledger.adapter.out.persistence.jooq.ledger.Tables.ACCOUNTS;
+import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
 
 import dev.atlas.ledger.application.AccountRepository;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;

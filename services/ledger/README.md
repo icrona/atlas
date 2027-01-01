@@ -15,7 +15,7 @@ The first migration creates the `accounts` table and three platform accounts, ea
 | `domain` | `Account`, `AccountId`, `AccountType`, `Money` |
 | `application` | The use cases "get balance" and readiness, and their outbound ports |
 | `adapter.in.grpc`, `adapter.in.ops` | The gRPC method, and the health endpoints |
-| `adapter.out.persistence` | PostgreSQL through jOOQ, and the Flyway migration step |
+| `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
 | `config` | Wiring and the entry point |
 
 - ArchUnit tests fail the build when a dependency points the wrong way.

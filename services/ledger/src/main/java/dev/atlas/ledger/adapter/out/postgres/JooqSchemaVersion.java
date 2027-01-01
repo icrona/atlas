@@ -1,4 +1,4 @@
-package dev.atlas.ledger.adapter.out.persistence;
+package dev.atlas.ledger.adapter.out.postgres;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;

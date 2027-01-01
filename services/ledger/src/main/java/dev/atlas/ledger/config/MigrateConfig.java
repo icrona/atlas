@@ -2,7 +2,7 @@ package dev.atlas.ledger.config;
 
 import static dev.atlas.ledger.config.RequiredSettings.require;
 
-import dev.atlas.ledger.adapter.out.persistence.SchemaMigrator;
+import dev.atlas.ledger.adapter.out.postgres.SchemaMigrator;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
