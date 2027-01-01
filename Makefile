@@ -38,6 +38,10 @@ smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
 trace-check: ## Check that one request is one trace across both services and the database (after "make up")
 	tools/trace-check.sh
 
+# Says what is missing, instead of "command not found".
+need-npm = @command -v npm >/dev/null || { echo "This needs Node $(NODE_VERSION) and npm. See README.md, Prerequisites." >&2; exit 1; }
+need-go = @command -v go >/dev/null || { echo "This needs Go $(GO_VERSION). See README.md, Prerequisites." >&2; exit 1; }
+
 test: test-java test-go test-web ## Run the unit and integration tests
 
 test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
@@ -74,9 +78,11 @@ pins: ## List every pinned image, to review by hand
 
 # npm writes this file on every install, so packages are installed again only when the package files change.
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	$(need-npm)
 	cd web && npm ci --no-fund
 
 e2e/node_modules/.package-lock.json: e2e/package.json e2e/package-lock.json
+	$(need-npm)
 	cd e2e && npm ci --no-fund
 
 lint-terraform: ## Format, validate and policy scan of infra/terraform (needs Docker)
@@ -101,6 +107,7 @@ generate-java:
 	./gradlew generateProto
 
 generate-go:
+	$(need-go)
 	tools/generate-go.sh
 
 generate-web: web/node_modules/.package-lock.json
