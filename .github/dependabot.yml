@@ -1,0 +1,7 @@
+# Other ecosystems are added with the slice that brings them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

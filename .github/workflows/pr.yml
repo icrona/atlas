@@ -1,0 +1,70 @@
+# Checks for every pull request. The only required check is "gate".
+name: pr
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.areas.outputs.docs }}
+      java: ${{ steps.areas.outputs.java }}
+      go: ${{ steps.areas.outputs.go }}
+      web: ${{ steps.areas.outputs.web }}
+      contracts: ${{ steps.areas.outputs.contracts }}
+      terraform: ${{ steps.areas.outputs.terraform }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      workflows: ${{ steps.areas.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the changed areas
+        id: areas
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: tools/changed-areas.sh "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  docs:
+    name: docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Markdown links
+        run: make lint-docs
+
+  # Every area job must be listed in "needs". A skipped job passes: its area did not change.
+  gate:
+    name: gate
+    needs: [changes, docs]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the results of the needed jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CHANGES: ${{ needs.changes.result }}
+          BAD: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "$RESULTS"
+          if [ "$CHANGES" != "success" ] || [ "$BAD" != "false" ]; then
+            echo "A needed job failed or was cancelled."
+            exit 1
+          fi
