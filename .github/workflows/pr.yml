@@ -177,14 +177,73 @@ jobs:
         if: always()
         run: make down
 
+  # Format, validate and the policy scan. It needs no secret.
+  terraform:
+    name: terraform
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check format, validate and scan the policy
+        run: make lint-terraform
+
+  # Applies Terraform to LocalStack and runs the spike checks. The only job that needs a secret. Without the secret it
+  # passes and says so. A pull request from a fork never gets it.
+  terraform-apply:
+    name: terraform-apply
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true' || needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ATLAS_PROFILE: ci
+      LOCALSTACK_AUTH_TOKEN: >-
+        ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.LOCALSTACK_AUTH_TOKEN || '' }}
+    outputs:
+      available: ${{ steps.token.outputs.available }}
+    steps:
+      - name: Look for the LocalStack token
+        id: token
+        run: |
+          if [ -n "$LOCALSTACK_AUTH_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::skipped: no LocalStack token"
+            echo "terraform-apply skipped: no LocalStack token" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.available == 'true'
+        with:
+          persist-credentials: false
+      - name: Start LocalStack and apply Terraform
+        if: steps.token.outputs.available == 'true'
+        run: make cloud-up
+      - name: Check the cloud resources
+        if: steps.token.outputs.available == 'true'
+        run: make spike
+      - name: Show the containers and their logs
+        if: failure() && steps.token.outputs.available == 'true'
+        run: make ps logs
+      - name: Remove the stack
+        if: always() && steps.token.outputs.available == 'true'
+        run: make down
+
   # Every area job must be listed in "needs". A skipped job passes: its area did not change.
   gate:
     name: gate
-    needs: [changes, docs, contracts, java, go, web, smoke]
+    needs: [changes, docs, contracts, java, go, web, smoke, terraform, terraform-apply]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Say that the Terraform apply was skipped
+        if: needs.terraform-apply.outputs.available == 'false'
+        run: echo "Terraform apply skipped, no LocalStack token. It was not checked." >> "$GITHUB_STEP_SUMMARY"
       - name: Check the results of the needed jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
