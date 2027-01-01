@@ -1,0 +1,83 @@
+# edge-api
+
+The front door of Atlas. In milestone 1 it serves one route and calls one service.
+
+`GET /dev/v1/accounts/{accountId}/balance` ([the contract](../../contracts/openapi/edge-api.yaml)) reads a balance
+from [`ledger`](../ledger/README.md) over gRPC.
+
+- The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
+- The call to `ledger` has a deadline of 3 seconds.
+- Errors are `application/problem+json`. A caller branches on `code`.
+
+| Case | Status | `code` |
+|---|---|---|
+| The id is not a UUID | 400 | `VALIDATION_FAILED`, with `errors` |
+| Unknown account, or unknown path or method | 404 | `NOT_FOUND` |
+| A defect | 500 | `INTERNAL` |
+| `ledger` cannot be reached | 503, with `Retry-After` | `UNAVAILABLE` |
+| `ledger` did not answer in time | 504 | `DEADLINE_EXCEEDED` |
+
+## Layout
+
+| Path | Holds |
+|---|---|
+| `cmd/edge-api` | Wiring, start, stop and the health check command |
+| `internal/domain` | `Account`, `Money`. Standard library only. |
+| `internal/app` | The use case "get balance" and the port to the ledger |
+| `internal/adapter/http` | The REST and operations routes |
+| `internal/adapter/grpc` | The ledger client |
+| `internal/config` | Configuration from the environment |
+| `internal/gen` | Generated from `contracts/`. Not committed. |
+
+A linter rule fails the build when a dependency points the wrong way. `tools/lint-go.sh` proves the rule: it lints a
+copy of the module with the wrong imports in [`testdata/boundaries`](testdata/boundaries) and expects a refusal.
+
+## Configuration
+
+| Name | Default | Meaning |
+|---|---|---|
+| `ATLAS_PROFILE` | Required | `local`, `ci` or `kind` |
+| `EDGE_API_LEDGER_ADDR` | Required | `host:port` of the ledger's gRPC server, for example `ledger:9090` |
+| `EDGE_API_HTTP_ADDR` | `:8080` | The API port |
+| `EDGE_API_OPS_ADDR` | `:8082` | The operations port |
+
+A missing or wrong value stops the start and names the variable.
+
+## Ports, health and stopping
+
+- 8080: the API.
+- 8082: operations.
+  - `GET /livez` answers 200 while the process answers. It checks nothing else.
+  - `GET /readyz` answers 200 unless the service is stopping. It does not depend on `ledger`.
+- On SIGTERM or SIGINT, `/readyz` fails and the API port closes to new connections. Requests in flight have 25 seconds
+  to finish. Then the connection to `ledger` closes.
+- gRPC to `ledger` is plaintext inside the network. Internal tokens arrive in milestone 2.
+- Logs are JSON on standard output. No request or response bodies.
+
+## Build and test
+
+Run these from the repository root. You need the Go version in `go.mod` and Docker.
+
+| Command | Does |
+|---|---|
+| `make generate-go` | Writes `internal/gen/`. Run it before using `go` directly or opening an editor. |
+| `make test-go` | Generation, then all tests with the race detector |
+| `make lint-go` | Generation, `gofmt`, `go vet`, `golangci-lint` and the import-boundary proof |
+
+## Image
+
+```sh
+docker build -f services/edge-api/Dockerfile -t atlas/edge-api .
+```
+
+It has no shell and runs as a non-root user. `/edge-api healthcheck` calls `/readyz` of the instance in the same
+container and exits 0 or 1.
+
+## Not yet
+
+- The `X-Trace-Id` response header. It is left for the repository owner to build
+  ([the brief](../../docs/handover/M1.md#built-by-the-owner)).
+- A real `trace_id`. It is an empty string until the header and telemetry arrive.
+- Traces, and trace ids in the logs.
+- A retry of a call that answered "unavailable" ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
+- Login, signatures, rate limits and the public API.
