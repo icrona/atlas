@@ -2,7 +2,7 @@
 
 Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core.
 
-**Status: design approved. Milestone 1 is being built. Nothing runs yet.**
+**Status: design approved. Milestone 1 is being built. A first slice runs.**
 
 It is a demonstration system. It will move no real money and will talk to a simulated bank.
 
@@ -34,6 +34,21 @@ flowchart LR
 
 The full design starts at [`docs/README.md`](docs/README.md).
 If you develop for a marketplace, start with the [integration guide](docs/integration-guide.md).
+
+## Run what exists
+
+Today two services and PostgreSQL run: `edge-api` (Go) reads a balance from `ledger` (Java) over gRPC. There is one
+development route. You need Docker with the Compose plugin, `make` and `curl`. `make smoke` also needs Python 3.
+
+```sh
+make up      # build, start and wait until healthy; the first build takes several minutes
+curl -i http://127.0.0.1:8080/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
+make smoke   # check the running stack
+make down    # remove the containers and their data
+```
+
+The rest of milestone 1 is not built yet: no telemetry, no console, no Terraform or LocalStack, and no `X-Trace-Id`
+header. More: [the Compose stack](infra/compose/README.md).
 
 ## How this project is built
 
