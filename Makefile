@@ -5,8 +5,8 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-terraform breaking e2e generate \
-	generate-java generate-go generate-web
+.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform \
+	lint-ci lint-env pins breaking e2e generate generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
@@ -46,7 +46,7 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
 
-lint: lint-docs lint-contracts lint-java lint-go lint-web lint-terraform ## Run the linters that exist
+lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
 lint-java: ## Check Java formatting and architecture rules
 	./gradlew spotlessCheck :ledger:test --tests 'dev.atlas.ledger.architecture.*'
@@ -59,6 +59,18 @@ test-web: web/node_modules/.package-lock.json ## Run the console tests (needs No
 
 lint-web: web/node_modules/.package-lock.json ## ESLint, formatting and types of the console
 	cd web && npm run lint
+
+lint-e2e: e2e/node_modules/.package-lock.json ## ESLint, formatting and types of the end-to-end tests
+	cd e2e && npm run lint
+
+lint-ci: ## actionlint on the workflows and shellcheck on the shell scripts (needs Docker)
+	tools/lint-ci.sh
+
+lint-env: ## Check that .env.example lists exactly the variables that are read
+	python3 tools/check_env_example.py
+
+pins: ## List every pinned image, to review by hand
+	tools/check-pins.sh
 
 # npm writes this file on every install, so packages are installed again only when the package files change.
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# "check && pass || fail" is the shape of every check below. pass only prints, so it cannot fail and reach fail.
+# shellcheck disable=SC2015
 # "make spike": checks the applied cloud resources through real API calls (docs/spikes/0002). Run "make cloud-up"
 # first. It removes and recreates the LocalStack container on the way, so everything in LocalStack is lost.
 set -euo pipefail

@@ -1,21 +1,58 @@
-# Other ecosystems are added with the slice that brings them.
+# Weekly dependency updates. Minor and patch updates of one ecosystem arrive as one pull request; a major update
+# arrives on its own. Image pins in versions.env are not seen by Dependabot: see "Pinned images" in README.md.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: gradle
     directory: /
     schedule:
       interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /services/edge-api
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directories:
       - /web
       - /e2e
     schedule:
       interval: weekly
-  - package-ecosystem: gomod
-    directory: /services/edge-api
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # The FROM lines of the Dockerfiles. infra/terraform takes its image from versions.env.
+  - package-ecosystem: docker
+    directories:
+      - /services/edge-api
+      - /services/ledger
+      - /web
     schedule:
       interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # The AWS provider and its lock file.
+  - package-ecosystem: terraform
+    directory: /infra/terraform
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

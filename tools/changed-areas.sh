@@ -43,6 +43,8 @@ while IFS= read -r path; do
     e2e/*) e2e=true ;;
     # The smoke job starts the stack. A change to a Dockerfile already runs it, as a Java, Go or web change.
     infra/compose/* | infra/observability/*) compose=true ;;
+    # Compared with the code by "make lint-env".
+    .env.example) compose=true ;;
   esac
 done <<<"$changed"
 
