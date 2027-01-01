@@ -1,10 +1,26 @@
 #!/usr/bin/env bash
-# "make up": builds the images, starts the core profile and waits until it is healthy.
+# "make up": builds the images, starts the core and obs profiles and waits until they are healthy.
+# "make up-core" runs "tools/up.sh core": the core profile only, and the services export no telemetry.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-compose() { tools/compose.sh --profile core "$@"; }
+case "${1:-all}" in
+  all)
+    profiles=(--profile core --profile obs)
+    export ATLAS_OTLP_ENDPOINT=http://otel-collector:4318
+    ;;
+  core)
+    profiles=(--profile core)
+    export ATLAS_OTLP_ENDPOINT=
+    ;;
+  *)
+    echo "usage: tools/up.sh [core]" >&2
+    exit 2
+    ;;
+esac
+
+compose() { tools/compose.sh "${profiles[@]}" "$@"; }
 
 if ! docker compose version >/dev/null 2>&1; then
   echo "make up needs Docker with the Compose plugin: 'docker compose version' failed." >&2
@@ -30,6 +46,15 @@ compose build || fail "an image did not build."
 compose up --detach --no-build --remove-orphans --wait --wait-timeout 300 ||
   fail "a container did not become healthy, or the migration failed."
 
+# The Collector has no health check of its own. Grafana's image has curl, and is inside the same network.
+if [[ -n $ATLAS_OTLP_ENDPOINT ]]; then
+  deadline=$((SECONDS + 60))
+  until compose exec -T grafana curl --fail --silent --noproxy '*' --output /dev/null http://otel-collector:13133/; do
+    ((SECONDS < deadline)) || fail "the Collector did not answer its health check within 60 seconds."
+    sleep 1
+  done
+fi
+
 api=$(compose port edge-api 8080)
 edge_ops=$(compose port edge-api 8082)
 ledger_ops=$(compose port ledger 8081)
@@ -37,15 +62,20 @@ postgres=$(compose port postgres 5432)
 
 cat <<END
 
-The core stack is up and the migration has completed.
+The stack is up and the migration has completed.
 
   edge-api API          http://$api
   edge-api operations   http://$edge_ops/readyz
   ledger operations     http://$ledger_ops/readyz
   PostgreSQL            $postgres  (development passwords: infra/compose/dev.env)
+END
+if [[ -n $ATLAS_OTLP_ENDPOINT ]]; then
+  echo "  Grafana               http://$(compose port grafana 3000)  (no login; how to use it: infra/observability/README.md)"
+fi
+cat <<END
 
 Try:
   curl -i http://$api/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
 
-Not part of it yet: telemetry, the console and Terraform.
+Not part of it yet: the console and Terraform.
 END

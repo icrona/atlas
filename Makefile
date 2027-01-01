@@ -5,14 +5,17 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up down logs ps smoke test test-java test-go lint lint-docs lint-contracts lint-java lint-go breaking e2e generate \
+.PHONY: help up up-core down logs ps smoke trace-check test test-java test-go lint lint-docs lint-contracts lint-java lint-go breaking e2e generate \
 	generate-java generate-go
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
 
-up: ## Build and start the core stack, and wait until it is healthy (needs Docker)
+up: ## Build and start the stack with telemetry, and wait until it is healthy (needs Docker)
 	tools/up.sh
+
+up-core: ## The same without the telemetry stack
+	tools/up.sh core
 
 down: ## Stop the stack and remove its containers and volumes
 	tools/compose.sh --profile '*' down --volumes --remove-orphans
@@ -25,6 +28,9 @@ logs: ## Show the last log lines (ARGS=--follow to keep reading)
 
 smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
 	tools/smoke.sh
+
+trace-check: ## Check that one request is one trace across both services and the database (after "make up")
+	tools/trace-check.sh
 
 test: test-java test-go ## Run the unit and integration tests that exist
 	@echo "Java and Go tests passed. There are no console tests yet."

@@ -1,0 +1,56 @@
+# The OpenTelemetry Collector: the one address the services send to. It passes traces to Tempo, metrics to
+# Prometheus and logs to Loki.
+extensions:
+  # Answers when the Collector runs. tools/up.sh waits for it, because the image has no shell for a health check.
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First in each pipeline: refuses data before the container reaches its memory limit, and senders try again.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 75
+    spike_limit_percentage: 20
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp_grpc/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  # Pushed, like the other two signals. There is nothing for Prometheus to discover or scrape.
+  prometheus_remote_write:
+    endpoint: http://prometheus:9090/api/v1/write
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+
+service:
+  extensions: [health_check]
+  telemetry:
+    logs:
+      encoding: json
+    # The Collector's own metrics are not collected yet.
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_grpc/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus_remote_write]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/loki]

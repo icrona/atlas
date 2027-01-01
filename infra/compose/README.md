@@ -4,21 +4,28 @@ Run the `make` targets from the repository root.
 
 | Command | Does |
 |---|---|
-| `make up` | Builds the images, starts the `core` profile and waits until every container is healthy |
+| `make up` | Builds the images, starts the `core` and `obs` profiles and waits until they are healthy |
+| `make up-core` | The same with `core` only. The services export no telemetry. |
 | `make ps` | Lists the containers |
 | `make logs` | Shows the last log lines. `make logs ARGS=--follow` keeps reading. |
 | `make smoke` | Checks the running stack. It stops and restarts `ledger` and `postgres`. |
+| `make trace-check` | Checks that one request is one trace across both services and the database. Needs `make up`. |
 | `make down` | Removes the containers and volumes of the project `atlas`, and nothing else |
 
 For any other Compose command use `tools/compose.sh`, for example `tools/compose.sh --profile core restart ledger`.
 It sets the project name and reads `versions.env` and `dev.env`.
+
+A service gets its telemetry endpoint from `make up`. If Compose recreates `ledger` or `edge-api` by hand, export
+`ATLAS_OTLP_ENDPOINT=http://otel-collector:4318` first, or it runs without telemetry.
+
+`make up-core` after `make up` leaves the `obs` containers running. Use `make down` first for the lean stack alone.
 
 ## Profiles
 
 | Profile | Starts | State |
 |---|---|---|
 | `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-api` | Built |
-| `obs` | The telemetry stack | Not yet |
+| `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | The console | Not yet |
 | `cloud` | LocalStack and the Terraform apply | Not yet |
 
@@ -43,6 +50,7 @@ All on 127.0.0.1. Change a port in `dev.env`, or set the variable in your shell.
 | 8082 | `ATLAS_EDGE_API_OPS_PORT` | `edge-api` operations: `/livez`, `/readyz` |
 | 8081 | `ATLAS_LEDGER_OPS_PORT` | `ledger` operations |
 | 15432 | `ATLAS_POSTGRES_PORT` | PostgreSQL, for debugging |
+| 3000 | `ATLAS_GRAFANA_PORT` | Grafana, with `obs` |
 
 Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`.
 
@@ -69,6 +77,11 @@ make down && make up
 | `ledger` | 512 MB |
 | `ledger-migrate` | 384 MB, and it exits |
 | `edge-api` | 64 MB |
+| `otel-collector` | 128 MB |
+| `tempo` | 192 MB |
+| `prometheus` | 192 MB |
+| `loki` | 192 MB |
+| `grafana` | 384 MB |
 
 - Each one runs as a non-root user, with a read-only root file system, no capabilities and `no-new-privileges`.
 - They restart unless you stop them. `ledger-migrate` never restarts.
