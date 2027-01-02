@@ -63,8 +63,11 @@ Open <http://127.0.0.1:3000> (the port is `ATLAS_GRAFANA_PORT`). There is no log
 - The container health check calls the ledger's `/readyz` every 10 seconds, and it queries the database. Each call
   is a short trace of its own, named `GET /readyz`.
 
-`make trace-check` asserts the path of one request. It finds the trace by searching, because the `X-Trace-Id` header
-does not exist yet.
+Every answer of `edge-api` has an `X-Trace-Id` header. Paste its value into the **TraceQL** query field to open that
+request's trace. An error body has the same value in `trace_id`.
+
+`make trace-check` asserts the path of one request. It finds the trace in Tempo by that header. It also fails when Loki
+has no log line of `edge-api` or `ledger`, or Prometheus has no request duration of `edge-api`.
 
 ## Deliberately missing
 

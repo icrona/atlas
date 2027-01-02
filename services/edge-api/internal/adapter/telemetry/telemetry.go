@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
@@ -27,11 +28,14 @@ const serviceName = "edge-api"
 // Start returns the service's logger and the function that sends what is still buffered. The logger writes to
 // stdout, with trace_id and span_id on a line written during a request.
 //
-// With export off nothing is sent and nothing is tried, so edge-api runs quietly without a Collector. With export on,
+// With export off nothing is sent and nothing is tried, so edge-api runs quietly without a Collector. Requests still
+// get trace ids, because every response carries one. With export on,
 // the exporters read their address and options from the standard OTEL_* variables.
 func Start(ctx context.Context, export bool, stdout slog.Handler) (*slog.Logger, func(context.Context) error, error) {
 	local := withTraceIDs{stdout}
 	if !export {
+		// No exporter: the spans make the ids and are then dropped.
+		otel.SetTracerProvider(sdktrace.NewTracerProvider())
 		return slog.New(local), func(context.Context) error { return nil }, nil
 	}
 
@@ -79,9 +83,20 @@ func Start(ctx context.Context, export bool, stdout slog.Handler) (*slog.Logger,
 	logger := slog.New(slog.NewMultiHandler(local, otelslog.NewHandler(serviceName,
 		otelslog.WithLoggerProvider(loggers))))
 	shutdown := func(ctx context.Context) error {
-		return errors.Join(tracers.Shutdown(ctx), meters.Shutdown(ctx), loggers.Shutdown(ctx))
+		return together(ctx, tracers.Shutdown, meters.Shutdown, loggers.Shutdown)
 	}
 	return logger, shutdown, nil
+}
+
+// together runs the shutdowns at the same time, so that one slow signal does not use up the time of the others.
+func together(ctx context.Context, shutdowns ...func(context.Context) error) error {
+	errs := make([]error, len(shutdowns))
+	var done sync.WaitGroup
+	for i, shutdown := range shutdowns {
+		done.Go(func() { errs[i] = shutdown(ctx) })
+	}
+	done.Wait()
+	return errors.Join(errs...)
 }
 
 // withTraceIDs adds the ids of the current span to a log line. edge-api does not group log attributes; in a group

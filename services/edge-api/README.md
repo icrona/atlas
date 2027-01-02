@@ -7,7 +7,11 @@ from [`ledger`](../ledger/README.md) over gRPC.
 
 - The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
 - The call to `ledger` has a deadline of 3 seconds.
+- The ledger's name is looked up every 2 seconds, so a ledger that is back after a long outage is found within a few
+  seconds.
 - Errors are `application/problem+json`. A caller branches on `code`.
+- Every answer of the API port has the header `X-Trace-Id`: the trace id of the request, 32 hex digits. `trace_id` in
+  an error body has the same value.
 
 | Case | Status | `code` |
 |---|---|---|
@@ -16,6 +20,7 @@ from [`ledger`](../ledger/README.md) over gRPC.
 | A defect | 500 | `INTERNAL` |
 | `ledger` cannot be reached | 503, with `Retry-After` | `UNAVAILABLE` |
 | `ledger` did not answer in time | 504 | `DEADLINE_EXCEEDED` |
+| The caller hung up first | 499, for the metrics only | None |
 
 ## Layout
 
@@ -41,7 +46,7 @@ copy of the module with the wrong imports in [`testdata/boundaries`](testdata/bo
 | `EDGE_API_LEDGER_ADDR` | Required | `host:port` of the ledger's gRPC server, for example `ledger:9090` |
 | `EDGE_API_HTTP_ADDR` | `:8080` | The API port |
 | `EDGE_API_OPS_ADDR` | `:8082` | The operations port |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | Where traces, metrics and logs go (OTLP over HTTP), for example `http://otel-collector:4318`. Empty: nothing is exported. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | Where traces, metrics and logs go (OTLP over HTTP), for example `http://otel-collector:4318`. Empty: nothing is exported. Requests still get trace ids. |
 
 When the endpoint is set, the SDK also reads OpenTelemetry's other variables, such as `OTEL_SERVICE_NAME`
 (default `edge-api`) and `OTEL_METRIC_EXPORT_INTERVAL`.
@@ -89,8 +94,5 @@ container and exits 0 or 1.
 
 ## Not yet
 
-- The `X-Trace-Id` response header. It is left for the repository owner to build
-  ([the brief](../../docs/handover/M1.md#built-by-the-owner)).
-- A real `trace_id` in error bodies. It is an empty string until the header arrives.
 - A retry of a call that answered "unavailable" ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
 - Login, signatures, rate limits and the public API.
