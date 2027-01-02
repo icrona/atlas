@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.jooq.Query;
+import org.jooq.impl.DSL;
 
 final class JooqJournalStore implements JournalStore {
 
@@ -82,6 +83,27 @@ final class JooqJournalStore implements JournalStore {
     @Override
     public Optional<RecordedEntry> findById(EntryId id) {
         return findAll(List.of(id.value())).stream().findFirst();
+    }
+
+    @Override
+    public List<RecordedEntry> findPage(Optional<AccountId> accountId, Optional<EntryId> after, int limit) {
+        var ids = accountId
+                // Through the index on (account_id, entry_id).
+                .map(account -> sql.selectDistinct(POSTINGS.ENTRY_ID)
+                        .from(POSTINGS)
+                        .where(POSTINGS.ACCOUNT_ID.eq(account.value()))
+                        .and(after.map(id -> POSTINGS.ENTRY_ID.gt(id.value())).orElseGet(DSL::noCondition))
+                        .orderBy(POSTINGS.ENTRY_ID)
+                        .limit(limit)
+                        .fetch(POSTINGS.ENTRY_ID))
+                .orElseGet(() -> sql.select(JOURNAL_ENTRIES.ID)
+                        .from(JOURNAL_ENTRIES)
+                        .where(after.map(id -> JOURNAL_ENTRIES.ID.gt(id.value()))
+                                .orElseGet(DSL::noCondition))
+                        .orderBy(JOURNAL_ENTRIES.ID)
+                        .limit(limit)
+                        .fetch(JOURNAL_ENTRIES.ID));
+        return ids.isEmpty() ? List.of() : findAll(ids);
     }
 
     /** The entries of the ids that exist and are visible, in id order. */

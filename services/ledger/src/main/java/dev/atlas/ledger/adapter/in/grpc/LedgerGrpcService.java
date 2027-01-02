@@ -3,14 +3,21 @@ package dev.atlas.ledger.adapter.in.grpc;
 import dev.atlas.contracts.ledger.v1.GetBalanceRequest;
 import dev.atlas.contracts.ledger.v1.GetBalanceResponse;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
+import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
+import dev.atlas.contracts.ledger.v1.ListEntriesResponse;
 import dev.atlas.contracts.ledger.v1.OpenAccountRequest;
 import dev.atlas.contracts.ledger.v1.OpenAccountResponse;
 import dev.atlas.contracts.ledger.v1.PostEntryRequest;
 import dev.atlas.contracts.ledger.v1.PostEntryResponse;
 import dev.atlas.contracts.ledger.v1.Refusal;
 import dev.atlas.contracts.ledger.v1.RefusalReason;
+import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
+import dev.atlas.contracts.ledger.v1.TrialBalanceResponse;
 import dev.atlas.ledger.adapter.contract.EntryMessages;
+import dev.atlas.ledger.application.EntryPage;
 import dev.atlas.ledger.application.GetBalance;
+import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.ListEntries;
 import dev.atlas.ledger.application.OpenAccount;
 import dev.atlas.ledger.application.PostEntry;
 import dev.atlas.ledger.application.PostResult;
@@ -19,8 +26,11 @@ import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.Caller;
+import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
+import dev.atlas.ledger.domain.Money;
+import dev.atlas.ledger.domain.TrialBalance;
 import io.grpc.stub.StreamObserver;
 import java.util.Currency;
 import java.util.Optional;
@@ -34,8 +44,18 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
 
     private final PostEntry postEntry;
 
-    public LedgerGrpcService(GetBalance getBalance, OpenAccount openAccount, PostEntry postEntry) {
+    private final ListEntries listEntries;
+    private final GetTrialBalance getTrialBalance;
+
+    public LedgerGrpcService(
+            GetBalance getBalance,
+            OpenAccount openAccount,
+            PostEntry postEntry,
+            ListEntries listEntries,
+            GetTrialBalance getTrialBalance) {
         this.postEntry = postEntry;
+        this.listEntries = listEntries;
+        this.getTrialBalance = getTrialBalance;
         this.getBalance = getBalance;
         this.openAccount = openAccount;
     }
@@ -54,7 +74,7 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
                 "GetBalance",
                 response,
                 () -> AccountId.parse(request.getAccountId()),
-                id -> toResponse(getBalance.getBalance(id)));
+                id -> toResponse(getBalance.getBalance(caller(), id)));
     }
 
     @Override
@@ -84,6 +104,45 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
                 response,
                 () -> PostRequests.toEntry(request),
                 entry -> toResponse(postEntry.post(caller(), entry)));
+    }
+
+    @Override
+    public void listEntries(ListEntriesRequest request, StreamObserver<ListEntriesResponse> response) {
+        record Query(Optional<AccountId> accountId, Optional<EntryId> cursor) {}
+        answer(
+                "ListEntries",
+                response,
+                () -> new Query(
+                        optional(request.getAccountId()).map(AccountId::parse),
+                        optional(request.getCursor()).map(EntryId::parse)),
+                query -> toResponse(listEntries.list(caller(), query.accountId(), request.getLimit(), query.cursor())));
+    }
+
+    @Override
+    public void trialBalance(TrialBalanceRequest request, StreamObserver<TrialBalanceResponse> response) {
+        answer("TrialBalance", response, () -> request, ignored -> toResponse(getTrialBalance.trialBalance(caller())));
+    }
+
+    private static ListEntriesResponse toResponse(EntryPage page) {
+        return ListEntriesResponse.newBuilder()
+                .addAllEntries(page.entries().stream().map(EntryMessages::entry).toList())
+                .setNextCursor(page.nextCursor().map(EntryId::toString).orElse(""))
+                .build();
+    }
+
+    private static TrialBalanceResponse toResponse(TrialBalance balance) {
+        return TrialBalanceResponse.newBuilder()
+                .setTotalDebits(toMessage(balance.totalDebits()))
+                .setTotalCredits(toMessage(balance.totalCredits()))
+                .setDifference(toMessage(balance.difference()))
+                .build();
+    }
+
+    private static dev.atlas.contracts.ledger.v1.Money toMessage(Money money) {
+        return dev.atlas.contracts.ledger.v1.Money.newBuilder()
+                .setAmountMinor(money.amountMinor())
+                .setCurrency(money.currency().getCurrencyCode())
+                .build();
     }
 
     private static PostEntryResponse toResponse(PostResult result) {
@@ -122,16 +181,18 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
     }
 
     private static Optional<MarketplaceId> marketplace(String id) {
-        return id.isEmpty() ? Optional.empty() : Optional.of(MarketplaceId.parse(id));
+        return optional(id).map(MarketplaceId::parse);
+    }
+
+    private static Optional<String> optional(String text) {
+        return text.isEmpty() ? Optional.empty() : Optional.of(text);
     }
 
     private static GetBalanceResponse toResponse(Account account) {
         return GetBalanceResponse.newBuilder()
                 .setAccountId(account.id().toString())
                 .setType(account.type().name())
-                .setBalance(dev.atlas.contracts.ledger.v1.Money.newBuilder()
-                        .setAmountMinor(account.balance().amountMinor())
-                        .setCurrency(account.balance().currency().getCurrencyCode()))
+                .setBalance(toMessage(account.balance()))
                 .build();
     }
 }

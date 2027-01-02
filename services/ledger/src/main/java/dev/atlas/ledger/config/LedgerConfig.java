@@ -12,11 +12,15 @@ import dev.atlas.ledger.adapter.out.postgres.JooqTenantUnitOfWork;
 import dev.atlas.ledger.adapter.out.telemetry.OpenTelemetryTraceContext;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetBalanceService;
+import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.ListEntries;
+import dev.atlas.ledger.application.ListEntriesService;
 import dev.atlas.ledger.application.OpenAccount;
 import dev.atlas.ledger.application.OpenAccountService;
 import dev.atlas.ledger.application.PostEntry;
 import dev.atlas.ledger.application.PostEntryService;
 import dev.atlas.ledger.application.Readiness;
+import dev.atlas.ledger.application.TrialBalanceService;
 import dev.atlas.ledger.application.UuidV7;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.SchemaVersion;
@@ -98,8 +102,18 @@ class LedgerConfig {
     }
 
     @Bean
-    GetBalance getBalance(PlatformUnitOfWork units) {
-        return new GetBalanceService(units);
+    GetBalance getBalance(PlatformUnitOfWork platform, TenantUnitOfWork tenant) {
+        return new GetBalanceService(platform, tenant);
+    }
+
+    @Bean
+    ListEntries listEntries(PlatformUnitOfWork platform, TenantUnitOfWork tenant) {
+        return new ListEntriesService(platform, tenant);
+    }
+
+    @Bean
+    GetTrialBalance getTrialBalance(PlatformUnitOfWork units) {
+        return new TrialBalanceService(units);
     }
 
     // Every instant the ledger puts on a row or into an id comes from here.
@@ -129,8 +143,13 @@ class LedgerConfig {
     }
 
     @Bean
-    LedgerGrpcService ledgerGrpcService(GetBalance getBalance, OpenAccount openAccount, PostEntry postEntry) {
-        return new LedgerGrpcService(getBalance, openAccount, postEntry);
+    LedgerGrpcService ledgerGrpcService(
+            GetBalance getBalance,
+            OpenAccount openAccount,
+            PostEntry postEntry,
+            ListEntries listEntries,
+            GetTrialBalance getTrialBalance) {
+        return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance);
     }
 
     @Bean

@@ -4,6 +4,8 @@ import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.IdempotencyKey;
+import dev.atlas.ledger.domain.TrialBalance;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +22,9 @@ public interface AccountRepository {
 
     /** Writes the new balance of each account and raises its version. */
     void updateBalances(List<Account> accounts);
+
+    /** The balances of one currency added up by normal side, as of one moment. */
+    TrialBalance trialBalance(Currency currency);
 
     /** Holds the key until the transaction ends. Another call for the key waits here. */
     void lockOpeningKey(IdempotencyKey key);

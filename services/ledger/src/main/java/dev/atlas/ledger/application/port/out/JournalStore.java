@@ -1,6 +1,7 @@
 package dev.atlas.ledger.application.port.out;
 
 import dev.atlas.ledger.application.RecordedEntry;
+import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.RequestHash;
 import java.util.List;
@@ -16,4 +17,7 @@ public interface JournalStore {
     boolean exists(EntryId id);
 
     Optional<RecordedEntry> findById(EntryId id);
+
+    /** At most {@code limit} entries with an id above {@code after}, in id order. */
+    List<RecordedEntry> findPage(Optional<AccountId> accountId, Optional<EntryId> after, int limit);
 }

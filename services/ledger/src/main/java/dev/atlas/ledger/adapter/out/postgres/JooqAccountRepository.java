@@ -1,6 +1,7 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
+import static org.jooq.impl.DSL.sum;
 
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
@@ -12,6 +13,9 @@ import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
 import dev.atlas.ledger.domain.Owner;
+import dev.atlas.ledger.domain.Side;
+import dev.atlas.ledger.domain.TrialBalance;
+import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
@@ -61,6 +65,24 @@ final class JooqAccountRepository implements AccountRepository {
                                 .where(ACCOUNTS.ID.eq(account.id().value())))
                         .toList())
                 .execute();
+    }
+
+    @Override
+    public TrialBalance trialBalance(Currency currency) {
+        // One statement, so one snapshot: a posting is counted on both sides or on neither.
+        var total = sum(ACCOUNTS.BALANCE_MINOR);
+        var bySide = sql.select(ACCOUNTS.NORMAL_SIDE, total)
+                .from(ACCOUNTS)
+                .where(ACCOUNTS.CURRENCY.eq(currency.getCurrencyCode()))
+                .groupBy(ACCOUNTS.NORMAL_SIDE)
+                .fetchMap(ACCOUNTS.NORMAL_SIDE, total);
+        return new TrialBalance(
+                total(bySide.get(Side.DEBIT.name()), currency), total(bySide.get(Side.CREDIT.name()), currency));
+    }
+
+    // A sum of BIGINT is a NUMERIC, and one that does not fit is a fault, not a figure to cut.
+    private static Money total(BigDecimal sum, Currency currency) {
+        return new Money(sum == null ? 0 : sum.longValueExact(), currency);
     }
 
     @Override

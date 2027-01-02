@@ -11,14 +11,21 @@ import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
 import dev.atlas.ledger.application.port.out.Outbox;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
+import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
+import dev.atlas.ledger.domain.Caller;
 import dev.atlas.ledger.domain.IdempotencyKey;
+import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
+import dev.atlas.ledger.domain.TrialBalance;
+import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
@@ -26,19 +33,46 @@ class GetBalanceServiceTest {
 
     private static final AccountId ID = AccountId.parse("00000000-0000-7000-8000-000000000001");
 
+    private static final Caller PLATFORM = Caller.platform("edge-api");
+
+    private static final TenantUnitOfWork NO_TENANT = new TenantUnitOfWork() {
+        @Override
+        public <T> T execute(UUID marketplaceId, Function<LedgerSession, T> work) {
+            throw new AssertionError("A platform caller does not use the tenant unit of work");
+        }
+    };
+
     @Test
     void returnsTheAccountWithItsBalance() {
         var account = new Account(ID, AccountType.BANK_SAFEGUARDING, Money.of(250, "SGD"));
-        var useCase = new GetBalanceService(accounts(Optional.of(account)));
+        var useCase = new GetBalanceService(accounts(Optional.of(account)), NO_TENANT);
 
-        assertThat(useCase.getBalance(ID)).isEqualTo(account);
+        assertThat(useCase.getBalance(PLATFORM, ID)).isEqualTo(account);
+    }
+
+    @Test
+    void aCallerOfOneMarketplaceReadsThroughTheTenantUnitOfWork() {
+        var marketplace = MarketplaceId.parse("11111111-1111-7111-8111-111111111111");
+        var seen = new ArrayList<UUID>();
+        var tenant = new TenantUnitOfWork() {
+            @Override
+            public <T> T execute(UUID marketplaceId, Function<LedgerSession, T> work) {
+                seen.add(marketplaceId);
+                return work.apply(new SessionOf(new AccountsOf(Optional.empty())));
+            }
+        };
+        var useCase = new GetBalanceService(accounts(Optional.empty()), tenant);
+
+        assertThatThrownBy(() -> useCase.getBalance(Caller.marketplace("edge-api", marketplace), ID))
+                .isInstanceOf(UnknownAccountException.class);
+        assertThat(seen).containsExactly(marketplace.value());
     }
 
     @Test
     void refusesAnUnknownAccount() {
-        var useCase = new GetBalanceService(accounts(Optional.empty()));
+        var useCase = new GetBalanceService(accounts(Optional.empty()), NO_TENANT);
 
-        assertThatThrownBy(() -> useCase.getBalance(ID)).isInstanceOf(UnknownAccountException.class);
+        assertThatThrownBy(() -> useCase.getBalance(PLATFORM, ID)).isInstanceOf(UnknownAccountException.class);
     }
 
     private static PlatformUnitOfWork accounts(Optional<Account> found) {
@@ -85,6 +119,11 @@ class GetBalanceServiceTest {
 
         @Override
         public void updateBalances(List<Account> accounts) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public TrialBalance trialBalance(Currency currency) {
             throw new UnsupportedOperationException();
         }
 
