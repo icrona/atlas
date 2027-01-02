@@ -103,7 +103,7 @@ services:
       ATLAS_PROFILE: ${ATLAS_PROFILE:?}
       # Whose tokens are accepted. No recon service yet, so no key of it.
       LEDGER_EDGE_API_PUBLIC_KEY: ${LEDGER_EDGE_API_PUBLIC_KEY:?}
-      LEDGER_PAYMENTS_DEV_PUBLIC_KEY: ${LEDGER_PAYMENTS_DEV_PUBLIC_KEY:?}
+      LEDGER_PAYMENTS_PUBLIC_KEY: ${LEDGER_PAYMENTS_PUBLIC_KEY:?}
       <<: *telemetry
       OTEL_SERVICE_NAME: ledger
     tmpfs:

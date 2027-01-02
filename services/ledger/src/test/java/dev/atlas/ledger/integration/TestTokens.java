@@ -52,7 +52,7 @@ final class TestTokens {
         return new String[] {
             "--ATLAS_PROFILE=ci",
             "--LEDGER_EDGE_API_PUBLIC_KEY=" + DEV.get("LEDGER_EDGE_API_PUBLIC_KEY"),
-            "--LEDGER_PAYMENTS_DEV_PUBLIC_KEY=" + DEV.get("LEDGER_PAYMENTS_DEV_PUBLIC_KEY"),
+            "--LEDGER_PAYMENTS_PUBLIC_KEY=" + DEV.get("LEDGER_PAYMENTS_PUBLIC_KEY"),
             "--LEDGER_RECON_PUBLIC_KEY="
                     + Base64.getEncoder().encodeToString(RECON.getPublic().getEncoded())
         };

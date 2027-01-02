@@ -25,18 +25,26 @@ final class CallerKeys {
             "MCowBQYDK2VwAyEAsK6Zl8jj7fw68oeNRRtmZmDJf8CvKtCc/vf7Clm2nPs=",
             "MCowBQYDK2VwAyEAOfwu8CWK5piOstWIeDpmM4x4OkGRQ6sJQDv7scOIlN0=");
 
+    // Milestone 2 trusted a key of payments in local and ci only, under this name.
+    private static final String REPLACED = "LEDGER_PAYMENTS_DEV_PUBLIC_KEY";
+
     private CallerKeys() {}
 
     static Map<String, PublicKey> from(Environment environment) {
         var profile = require(environment, "ATLAS_PROFILE");
-        boolean development = TokenKeys.isDevelopment(profile);
+        // Refused, not ignored: an ignored key would show only when payments is turned away.
+        var replaced = environment.getProperty(REPLACED);
+        if (replaced != null && !replaced.isBlank()) {
+            throw new IllegalStateException(
+                    REPLACED + " was replaced by LEDGER_PAYMENTS_PUBLIC_KEY: set that one only");
+        }
         // By variable name, so that a refusal can say which one to change.
         var configured = new LinkedHashMap<String, PublicKey>();
         configured.put(
                 "LEDGER_EDGE_API_PUBLIC_KEY",
                 TokenKeys.publicKey("LEDGER_EDGE_API_PUBLIC_KEY", require(environment, "LEDGER_EDGE_API_PUBLIC_KEY")));
         add(configured, "LEDGER_RECON_PUBLIC_KEY", environment.getProperty("LEDGER_RECON_PUBLIC_KEY"));
-        add(configured, "LEDGER_PAYMENTS_DEV_PUBLIC_KEY", environment.getProperty("LEDGER_PAYMENTS_DEV_PUBLIC_KEY"));
+        add(configured, "LEDGER_PAYMENTS_PUBLIC_KEY", environment.getProperty("LEDGER_PAYMENTS_PUBLIC_KEY"));
         TokenKeys.check(profile, configured, DEVELOPMENT_KEYS);
 
         var keys = new HashMap<String, PublicKey>();
@@ -44,9 +52,8 @@ final class CallerKeys {
         if (configured.containsKey("LEDGER_RECON_PUBLIC_KEY")) {
             keys.put(Caller.RECON, configured.get("LEDGER_RECON_PUBLIC_KEY"));
         }
-        // The only key of payments there is yet is a development one.
-        if (development && configured.containsKey("LEDGER_PAYMENTS_DEV_PUBLIC_KEY")) {
-            keys.put(Caller.PAYMENTS, configured.get("LEDGER_PAYMENTS_DEV_PUBLIC_KEY"));
+        if (configured.containsKey("LEDGER_PAYMENTS_PUBLIC_KEY")) {
+            keys.put(Caller.PAYMENTS, configured.get("LEDGER_PAYMENTS_PUBLIC_KEY"));
         }
         return keys;
     }
