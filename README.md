@@ -146,9 +146,12 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 
 ## How this project is built
 
-Claude Code, Anthropic's coding agent, writes Atlas under the direction and review of the repository owner. The owner
-chooses the problem, makes the design decisions, reviews every change and will operate the result.
+Claude Code, Anthropic's coding agent, writes Atlas under the direction of the repository owner. The owner chooses the
+problem, makes the design decisions and will operate the result.
 
+- The owner reviewed and approved the design.
+- From milestone 1 on, a separate Claude reviewer reviews each change, and the change must pass the checks before it is
+  merged. The owner reviews afterwards.
 - Decisions are recorded as ADRs (architecture decision records) in [`docs/adr/`](docs/adr/).
 - Each milestone is built from a written brief in [`docs/handover/`](docs/handover/M1.md).
 - The rules the agent works under are in [`CLAUDE.md`](CLAUDE.md).
