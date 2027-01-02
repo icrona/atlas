@@ -118,9 +118,7 @@ class LedgerPropertiesTest {
 
         Decision post(JournalEntry entry) {
             var locked = entry.accountsInLockOrder().stream().map(accounts::get).toList();
-            var net = nets.containsKey(entry.bankReference())
-                    ? OptionalLong.of(nets.get(entry.bankReference()))
-                    : OptionalLong.empty();
+            var net = new BankNet.Loaded(entry.bankReference(), nets.getOrDefault(entry.bankReference(), 0L));
             var stamp = new Stamp(
                     new EntryId(new UUID(1, journal.size())), new UUID(2, journal.size()), Fixtures.STAMP.now());
             var decision = PostingDecision.decide(

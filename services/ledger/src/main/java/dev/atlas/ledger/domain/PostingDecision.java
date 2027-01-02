@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 
 /**
  * How an entry is posted (system design, section 3), with no database. The adapter begins a transaction, locks the key,
@@ -50,14 +49,17 @@ public final class PostingDecision {
      * The whole decision.
      *
      * @param lockedAccounts the accounts of the entry that exist, in ascending id order
-     * @param bankNet the net stored for the entry's bank reference before this request; empty when there was no row
+     * @param bankNet the net of the entry's bank reference before this request, zero when there was no row; {@link
+     *     BankNet#NOT_LOADED} only for an entry that does not touch {@code BANK_SAFEGUARDING}
      * @param stored the answer stored for the key
+     * @throws IllegalStateException if the entry touches {@code BANK_SAFEGUARDING} and the net was not loaded, or was
+     *     loaded for another reference: a fault in the caller, not a refusal
      */
     public static Decision decide(
             Caller caller,
             JournalEntry entry,
             List<Account> lockedAccounts,
-            OptionalLong bankNet,
+            BankNet bankNet,
             Optional<StoredAnswer> stored,
             Stamp stamp) {
         var early = answerWithoutPosting(caller, entry, stored);
@@ -91,29 +93,29 @@ public final class PostingDecision {
             return invalid("A recording or a correction, and nothing else, touches BANK_SAFEGUARDING");
         }
 
-        if (entry.kind().isReversal()
-                && !bankDelta.equals(BigInteger.valueOf(entry.expectedNetMinor().orElseThrow())
-                        .negate())) {
-            return invalid("A reversal moves the expected net back, no more and no less");
-        }
-
-        // The net rule comes before the limits, so a refusal for lack of money is never stored for an entry that the
-        // net would refuse.
         Optional<BankMovement> movement = Optional.empty();
         if (touchesBank) {
+            long before = loadedNet(entry, bankNet);
             if (bankDelta.signum() == 0) {
                 return invalid("The entry moves nothing on BANK_SAFEGUARDING");
             }
-            if (classification == EntryKind.Classification.RECORDING && bankNet.orElse(0) != 0) {
+            if (entry.kind().isReversal()
+                    && !bankDelta.equals(
+                            BigInteger.valueOf(entry.expectedNetMinor().orElseThrow())
+                                    .negate())) {
+                return invalid("A reversal moves the expected net back, no more and no less");
+            }
+            // The net rule comes before the limits, so a refusal for lack of money is never stored for an entry that
+            // the net would refuse.
+            if (classification == EntryKind.Classification.RECORDING && before != 0) {
                 return new Rejected(
                         Rejection.BANK_REFERENCE_ALREADY_RECORDED, "The bank reference already has a movement");
             }
             if (classification == EntryKind.Classification.CORRECTION
-                    && (bankNet.isEmpty()
-                            || bankNet.getAsLong() != entry.expectedNetMinor().orElseThrow())) {
+                    && before != entry.expectedNetMinor().orElseThrow()) {
                 return new Rejected(Rejection.NET_CHANGED, "The stored net is not the expected net");
             }
-            var net = bankDelta.add(BigInteger.valueOf(bankNet.orElse(0)));
+            var net = bankDelta.add(BigInteger.valueOf(before));
             if (!fitsInLong(net)) {
                 return invalid("The net of the bank reference is out of range");
             }
@@ -148,6 +150,13 @@ public final class PostingDecision {
                 movement,
                 new AnswerRow(entry.key(), new StoredAnswer.Accepted(RequestHash.of(entry), stamp.entryId())),
                 new EntryPosted(stamp.eventId(), posted, 1, stamp.now()));
+    }
+
+    private static long loadedNet(JournalEntry entry, BankNet bankNet) {
+        if (bankNet instanceof BankNet.Loaded loaded && loaded.bankReference().equals(entry.bankReference())) {
+            return loaded.netMinor();
+        }
+        throw new IllegalStateException("The net of the entry's bank reference was not loaded");
     }
 
     private static Map<AccountId, Account> byId(List<Account> lockedAccounts) {

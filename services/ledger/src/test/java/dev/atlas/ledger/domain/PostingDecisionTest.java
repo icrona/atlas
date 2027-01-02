@@ -23,7 +23,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 class PostingDecisionTest {
@@ -36,8 +35,12 @@ class PostingDecisionTest {
             expecting(entry(EntryKind.PAYIN_REVERSE, debit(SELLER, 100), credit(BANK, 100)), 100);
     private static final JournalEntry RELEASE = entry(EntryKind.RELEASE, debit(SELLER, 100), credit(AVAILABLE, 100));
 
-    private static Decision decide(JournalEntry entry, OptionalLong net, Account... accounts) {
+    private static Decision decide(JournalEntry entry, BankNet net, Account... accounts) {
         return PostingDecision.decide(PAYMENTS, entry, List.of(accounts), net, Optional.empty(), STAMP);
+    }
+
+    private static BankNet net(long net) {
+        return new BankNet.Loaded("BANK-1", net);
     }
 
     private static void rejected(Decision decision, Decision.Rejection rejection) {
@@ -48,7 +51,7 @@ class PostingDecisionTest {
 
     @Test
     void postsAPayIn() {
-        var decision = decide(PAYIN, OptionalLong.empty(), bank(5), seller(7));
+        var decision = decide(PAYIN, net(0), bank(5), seller(7));
 
         var posted = new PostedEntry(STAMP.entryId(), PAYIN, STAMP.now());
         assertThat(decision)
@@ -62,7 +65,7 @@ class PostingDecisionTest {
 
     @Test
     void postsAnInternalEntryWithNoBankMovement() {
-        var decision = decide(RELEASE, OptionalLong.empty(), seller(100), available(0));
+        var decision = decide(RELEASE, net(0), seller(100), available(0));
 
         assertThat(decision).isInstanceOfSatisfying(Decision.Posted.class, posted -> {
             assertThat(posted.accounts()).containsExactly(seller(0), available(100));
@@ -75,12 +78,12 @@ class PostingDecisionTest {
         var entry = entry(
                 EntryKind.RELEASE, debit(SELLER, 100), credit(SELLER, 100), debit(AVAILABLE, 5), credit(AVAILABLE, 5));
 
-        assertThat(decide(entry, OptionalLong.empty(), seller(0), available(0))).isInstanceOf(Decision.Posted.class);
+        assertThat(decide(entry, net(0), seller(0), available(0))).isInstanceOf(Decision.Posted.class);
     }
 
     @Test
     void refusesAnOverdraftAndStoresTheRefusal() {
-        var decision = decide(RELEASE, OptionalLong.empty(), seller(99), available(0));
+        var decision = decide(RELEASE, net(0), seller(99), available(0));
 
         var refusal = new StoredAnswer.Refused(RequestHash.of(RELEASE), RefusalReason.INSUFFICIENT_FUNDS);
         assertThat(decision).isEqualTo(new Decision.Refused(new AnswerRow(RELEASE.key(), refusal)));
@@ -91,7 +94,7 @@ class PostingDecisionTest {
     void letsTheBankAccountAndSuspenseGoBelowZero() {
         var entry = entry(EntryKind.UNMATCHED_DEBIT, debit(SUSPENSE, 100), credit(BANK, 100));
 
-        assertThat(decide(entry, OptionalLong.empty(), bank(0), suspense(0)))
+        assertThat(decide(entry, net(0), bank(0), suspense(0)))
                 .isInstanceOfSatisfying(Decision.Posted.class, posted -> {
                     assertThat(posted.accounts()).containsExactly(bank(-100), suspense(-100));
                     assertThat(posted.bankMovement()).contains(new BankMovement("BANK-1", -100));
@@ -100,23 +103,21 @@ class PostingDecisionTest {
 
     @Test
     void acceptsARecordingOnlyAtANetOfZero() {
-        assertThat(decide(PAYIN, OptionalLong.of(0), bank(0), seller(0))).isInstanceOf(Decision.Posted.class);
-        for (long net : new long[] {100, -100, 1}) {
+        assertThat(decide(PAYIN, net(0), bank(0), seller(0))).isInstanceOf(Decision.Posted.class);
+        for (long before : new long[] {100, -100, 1}) {
             rejected(
-                    decide(PAYIN, OptionalLong.of(net), bank(0), seller(0)),
-                    Decision.Rejection.BANK_REFERENCE_ALREADY_RECORDED);
+                    decide(PAYIN, net(before), bank(0), seller(0)), Decision.Rejection.BANK_REFERENCE_ALREADY_RECORDED);
         }
     }
 
     @Test
     void acceptsACorrectionOnlyAtTheNetItExpects() {
-        assertThat(decide(REVERSE, OptionalLong.of(100), bank(100), seller(100)))
+        assertThat(decide(REVERSE, net(100), bank(100), seller(100)))
                 .isInstanceOfSatisfying(
                         Decision.Posted.class,
                         posted -> assertThat(posted.bankMovement()).contains(new BankMovement("BANK-1", 0)));
-        rejected(decide(REVERSE, OptionalLong.of(0), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
-        rejected(decide(REVERSE, OptionalLong.of(101), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
-        rejected(decide(REVERSE, OptionalLong.empty(), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
+        rejected(decide(REVERSE, net(0), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
+        rejected(decide(REVERSE, net(101), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
     }
 
     @Test
@@ -133,28 +134,24 @@ class PostingDecisionTest {
         var part = entry(EntryKind.PAYIN_REVERSE, debit(SELLER, 60), credit(BANK, 60));
         var more = entry(EntryKind.SETTLE_REVERSE, debit(BANK, 101), credit(SELLER, 101));
 
-        rejected(decide(again, OptionalLong.of(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
-        rejected(decide(part, OptionalLong.of(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
-        rejected(
-                decide(expecting(more, -100), OptionalLong.of(-100), bank(0), seller(0)),
-                Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(again, net(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(part, net(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(expecting(more, -100), net(-100), bank(0), seller(0)), Decision.Rejection.VALIDATION_FAILED);
     }
 
     @Test
     void aWriteOffNeedNotMoveTheExpectedNet() {
         var part = entry(EntryKind.RECON_WRITEOFF, debit(BANK, 1), credit(SUSPENSE, 1));
 
-        assertThat(decide(part, OptionalLong.of(100), bank(100), suspense(0))).isInstanceOf(Decision.Posted.class);
+        assertThat(decide(part, net(100), bank(100), suspense(0))).isInstanceOf(Decision.Posted.class);
     }
 
     @Test
     void checksTheNetBeforeTheLimits() {
-        rejected(decide(REVERSE, OptionalLong.of(1), bank(0), seller(0)), Decision.Rejection.NET_CHANGED);
+        rejected(decide(REVERSE, net(1), bank(0), seller(0)), Decision.Rejection.NET_CHANGED);
         var settle = entry(EntryKind.PAYOUT_SETTLE, debit(SELLER, 100), credit(BANK, 100));
-        rejected(
-                decide(settle, OptionalLong.of(1), bank(0), seller(0)),
-                Decision.Rejection.BANK_REFERENCE_ALREADY_RECORDED);
-        assertThat(decide(settle, OptionalLong.empty(), bank(0), seller(0))).isInstanceOf(Decision.Refused.class);
+        rejected(decide(settle, net(1), bank(0), seller(0)), Decision.Rejection.BANK_REFERENCE_ALREADY_RECORDED);
+        assertThat(decide(settle, net(0), bank(0), seller(0))).isInstanceOf(Decision.Refused.class);
     }
 
     @Test
@@ -163,20 +160,16 @@ class PostingDecisionTest {
         var recordingOffBank = entry(EntryKind.PAYIN, debit(SELLER, 1), credit(AVAILABLE, 1));
         var bankToBank = entry(EntryKind.PAYIN, debit(BANK, 1), credit(BANK, 1));
 
-        rejected(
-                decide(internalOnBank, OptionalLong.empty(), bank(0), seller(0)), Decision.Rejection.VALIDATION_FAILED);
-        rejected(
-                decide(recordingOffBank, OptionalLong.empty(), seller(9), available(0)),
-                Decision.Rejection.VALIDATION_FAILED);
-        rejected(decide(bankToBank, OptionalLong.empty(), bank(0)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(internalOnBank, net(0), bank(0), seller(0)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(recordingOffBank, net(0), seller(9), available(0)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(bankToBank, net(0), bank(0)), Decision.Rejection.VALIDATION_FAILED);
     }
 
     @Test
     void takesAStoredEntryAsTheAnswerWhateverTheNetAndTheBalancesSayNow() {
         var stored = Optional.<StoredAnswer>of(new StoredAnswer.Accepted(RequestHash.of(PAYIN), STAMP.entryId()));
 
-        var decision = PostingDecision.decide(
-                PAYMENTS, PAYIN, List.of(bank(0), seller(0)), OptionalLong.of(100), stored, STAMP);
+        var decision = PostingDecision.decide(PAYMENTS, PAYIN, List.of(bank(0), seller(0)), net(100), stored, STAMP);
 
         assertThat(decision).isEqualTo(new Decision.Replay(STAMP.entryId()));
         assertThat(PostingDecision.answerWithoutPosting(PAYMENTS, PAYIN, stored))
@@ -188,8 +181,8 @@ class PostingDecisionTest {
         var stored = Optional.<StoredAnswer>of(
                 new StoredAnswer.Refused(RequestHash.of(RELEASE), RefusalReason.INSUFFICIENT_FUNDS));
 
-        var decision = PostingDecision.decide(
-                PAYMENTS, RELEASE, List.of(seller(500), available(0)), OptionalLong.empty(), stored, STAMP);
+        var decision =
+                PostingDecision.decide(PAYMENTS, RELEASE, List.of(seller(500), available(0)), net(0), stored, STAMP);
 
         assertThat(decision).isEqualTo(new Decision.ReplayRefusal(RefusalReason.INSUFFICIENT_FUNDS));
     }
@@ -225,8 +218,7 @@ class PostingDecisionTest {
                     PostingDecision.answerWithoutPosting(caller, PAYIN, stored).orElseThrow(),
                     Decision.Rejection.FORBIDDEN);
             rejected(
-                    PostingDecision.decide(
-                            caller, PAYIN, List.of(bank(0), seller(0)), OptionalLong.empty(), Optional.empty(), STAMP),
+                    PostingDecision.decide(caller, PAYIN, List.of(bank(0), seller(0)), net(0), Optional.empty(), STAMP),
                     Decision.Rejection.FORBIDDEN);
         }
     }
@@ -234,7 +226,7 @@ class PostingDecisionTest {
     @Test
     void letsPaymentsPostWithPlatformScope() {
         assertThat(PostingDecision.decide(
-                        PLATFORM, PAYIN, List.of(bank(0), seller(0)), OptionalLong.empty(), Optional.empty(), STAMP))
+                        PLATFORM, PAYIN, List.of(bank(0), seller(0)), net(0), Optional.empty(), STAMP))
                 .isInstanceOf(Decision.Posted.class);
     }
 
@@ -242,15 +234,10 @@ class PostingDecisionTest {
     void forbidsAnAccountOfAnotherMarketplace() {
         var entry = entry(EntryKind.RELEASE, debit(SELLER, 1), credit(OTHER_SELLER, 1));
 
-        rejected(decide(entry, OptionalLong.empty(), seller(9), otherSeller(0)), Decision.Rejection.FORBIDDEN);
+        rejected(decide(entry, net(0), seller(9), otherSeller(0)), Decision.Rejection.FORBIDDEN);
         rejected(
                 PostingDecision.decide(
-                        PLATFORM,
-                        entry,
-                        List.of(seller(9), otherSeller(0)),
-                        OptionalLong.empty(),
-                        Optional.empty(),
-                        STAMP),
+                        PLATFORM, entry, List.of(seller(9), otherSeller(0)), net(0), Optional.empty(), STAMP),
                 Decision.Rejection.FORBIDDEN);
     }
 
@@ -258,7 +245,7 @@ class PostingDecisionTest {
     void forbidsAForeignAccountWhenTheEntryNamesNoMarketplace() {
         var entry = entry(EntryKind.UNMATCHED, Optional.empty(), List.of(debit(BANK, 1), credit(OTHER_SELLER, 1)));
 
-        rejected(decide(entry, OptionalLong.empty(), bank(0), otherSeller(0)), Decision.Rejection.FORBIDDEN);
+        rejected(decide(entry, net(0), bank(0), otherSeller(0)), Decision.Rejection.FORBIDDEN);
     }
 
     @Test
@@ -269,15 +256,10 @@ class PostingDecisionTest {
         for (var caller : List.of(PLATFORM)) {
             rejected(
                     PostingDecision.decide(
-                            caller,
-                            two,
-                            List.of(seller(9), otherSeller(0)),
-                            OptionalLong.empty(),
-                            Optional.empty(),
-                            STAMP),
+                            caller, two, List.of(seller(9), otherSeller(0)), net(0), Optional.empty(), STAMP),
                     Decision.Rejection.VALIDATION_FAILED);
         }
-        rejected(decide(unnamed, OptionalLong.empty(), bank(0), seller(0)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(unnamed, net(0), bank(0), seller(0)), Decision.Rejection.VALIDATION_FAILED);
     }
 
     @Test
@@ -285,7 +267,7 @@ class PostingDecisionTest {
         var entry = entry(EntryKind.UNMATCHED, Optional.empty(), List.of(debit(BANK, 1), credit(SUSPENSE, 1)));
 
         assertThat(PostingDecision.decide(
-                        PLATFORM, entry, List.of(bank(0), suspense(0)), OptionalLong.empty(), Optional.empty(), STAMP))
+                        PLATFORM, entry, List.of(bank(0), suspense(0)), net(0), Optional.empty(), STAMP))
                 .isInstanceOf(Decision.Posted.class);
     }
 
@@ -293,33 +275,28 @@ class PostingDecisionTest {
     void forbidsAnAccountWhoseOwnerWasNotLoaded() {
         var unloaded = new Account(SELLER, AccountType.SELLER_PENDING, sgd(0));
 
-        rejected(decide(PAYIN, OptionalLong.empty(), bank(0), unloaded), Decision.Rejection.FORBIDDEN);
+        rejected(decide(PAYIN, net(0), bank(0), unloaded), Decision.Rejection.FORBIDDEN);
     }
 
     @Test
     void refusesAnUnknownAccount() {
-        rejected(decide(PAYIN, OptionalLong.empty(), bank(0)), Decision.Rejection.UNKNOWN_ACCOUNT);
+        rejected(decide(PAYIN, net(0), bank(0)), Decision.Rejection.UNKNOWN_ACCOUNT);
     }
 
     @Test
     void refusesAPostingInAnotherCurrencyThanItsAccount() {
         var inDollars = new Account(SELLER, AccountType.SELLER_PENDING, Money.of(0, "USD"), Owner.of(SHOP));
 
-        rejected(decide(PAYIN, OptionalLong.empty(), bank(0), inDollars), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(PAYIN, net(0), bank(0), inDollars), Decision.Rejection.VALIDATION_FAILED);
     }
 
     @Test
     void refusesABalanceOrANetThatDoesNotFit() {
-        rejected(
-                decide(PAYIN, OptionalLong.empty(), bank(0), seller(Long.MAX_VALUE)),
-                Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(PAYIN, net(0), bank(0), seller(Long.MAX_VALUE)), Decision.Rejection.VALIDATION_FAILED);
         var correction =
                 expecting(entry(EntryKind.RECON_WRITEOFF, debit(BANK, 1), credit(SUSPENSE, 1)), Long.MAX_VALUE);
-        rejected(
-                decide(correction, OptionalLong.of(Long.MAX_VALUE), bank(0), suspense(0)),
-                Decision.Rejection.VALIDATION_FAILED);
-        assertThat(decide(PAYIN, OptionalLong.empty(), bank(0), seller(Long.MAX_VALUE - 100)))
-                .isInstanceOf(Decision.Posted.class);
+        rejected(decide(correction, net(Long.MAX_VALUE), bank(0), suspense(0)), Decision.Rejection.VALIDATION_FAILED);
+        assertThat(decide(PAYIN, net(0), bank(0), seller(Long.MAX_VALUE - 100))).isInstanceOf(Decision.Posted.class);
     }
 
     @Test
@@ -328,18 +305,34 @@ class PostingDecisionTest {
         var overdrawn = entry(EntryKind.PAYOUT_SETTLE, debit(AVAILABLE, 1), credit(BANK, 1));
 
         rejected(
-                decide(entry, OptionalLong.empty(), bank(Long.MAX_VALUE), seller(0), available(0)),
+                decide(entry, net(0), bank(Long.MAX_VALUE), seller(0), available(0)),
                 Decision.Rejection.VALIDATION_FAILED);
-        assertThat(decide(overdrawn, OptionalLong.empty(), bank(Long.MIN_VALUE), available(0)))
+        assertThat(decide(overdrawn, net(0), bank(Long.MIN_VALUE), available(0)))
                 .isInstanceOf(Decision.Refused.class);
     }
 
     @Test
+    void neverTakesANetThatWasNotReadForNothingRecorded() {
+        for (var unread : List.of(BankNet.NOT_LOADED, new BankNet.Loaded("BANK-2", 0))) {
+            assertThatThrownBy(() -> decide(PAYIN, unread, bank(0), seller(0)))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> decide(REVERSE, unread, bank(100), seller(100)))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    void needsNoNetForAnInternalEntry() {
+        assertThat(decide(RELEASE, BankNet.NOT_LOADED, seller(100), available(0)))
+                .isInstanceOf(Decision.Posted.class);
+    }
+
+    @Test
     void insistsOnTheLockOrder() {
-        assertThatThrownBy(() -> decide(PAYIN, OptionalLong.empty(), seller(0), bank(0)))
+        assertThatThrownBy(() -> decide(PAYIN, net(0), seller(0), bank(0)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ascending");
-        assertThatThrownBy(() -> decide(PAYIN, OptionalLong.empty(), bank(0), bank(0), seller(0)))
+        assertThatThrownBy(() -> decide(PAYIN, net(0), bank(0), bank(0), seller(0)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ascending");
     }
