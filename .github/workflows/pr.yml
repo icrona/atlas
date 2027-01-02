@@ -49,10 +49,26 @@ jobs:
       - name: Check Markdown links
         run: make lint-docs
 
+  contracts:
+    name: contracts
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lint and check for breaking changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: make lint-contracts
+
   # Every area job must be listed in "needs". A skipped job passes: its area did not change.
   gate:
     name: gate
-    needs: [changes, docs]
+    needs: [changes, docs, contracts]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
