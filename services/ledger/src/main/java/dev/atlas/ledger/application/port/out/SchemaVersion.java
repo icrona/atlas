@@ -1,4 +1,4 @@
-package dev.atlas.ledger.application;
+package dev.atlas.ledger.application.port.out;
 
 import java.util.OptionalInt;
 

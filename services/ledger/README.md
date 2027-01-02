@@ -13,7 +13,8 @@ The first migration creates the `accounts` table and three platform accounts, ea
 | Package under `dev.atlas.ledger` | Holds |
 |---|---|
 | `domain` | `Account`, `AccountId`, `AccountType`, `Money` |
-| `application` | The use cases "get balance" and readiness, and their outbound ports |
+| `application` | The use cases "get balance" and readiness |
+| `application.port.out` | What the use cases need from outside: the account store and the schema version |
 | `adapter.in.grpc`, `adapter.in.ops` | The gRPC method, and the health endpoints |
 | `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
 | `config` | Wiring and the entry point |

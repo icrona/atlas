@@ -2,8 +2,8 @@ package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
 
-import dev.atlas.ledger.application.AccountRepository;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
+import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountType;

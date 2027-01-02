@@ -1,4 +1,4 @@
-package dev.atlas.ledger.application;
+package dev.atlas.ledger.application.port.out;
 
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;

@@ -1,5 +1,6 @@
 package dev.atlas.ledger.application;
 
+import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 

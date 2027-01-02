@@ -17,13 +17,24 @@ final class ArchitectureRules {
 
     static List<ArchRule> of(String root) {
         return List.of(
+                everyClassIsInALayer(root),
                 domainUsesOnlyItselfAndTheJdk(root),
                 applicationUsesOnlyTheCore(root),
                 inboundAdaptersStayOutOfOutboundOnes(root),
+                inboundAdaptersStayAwayFromTheStore(root),
                 outboundAdaptersStayOutOfInboundOnes(root),
                 nothingButConfigUsesConfig(root),
                 noFloatingPointFields(root),
                 noFloatingPointResults(root));
+    }
+
+    private static ArchRule everyClassIsInALayer(String root) {
+        return classes()
+                .that()
+                .resideInAPackage(root + "..")
+                .should()
+                .resideInAnyPackage(
+                        root + ".domain..", root + ".application..", root + ".adapter..", root + ".config..");
     }
 
     // Spring, jOOQ, gRPC, Flyway and JDBC are all outside what is allowed here.
@@ -35,24 +46,32 @@ final class ArchitectureRules {
                 .onlyDependOnClassesThat(jdkWithoutPersistence().or(inside(root + ".domain")));
     }
 
-    private static ArchRule applicationUsesOnlyTheCore(String root) {
+    static ArchRule applicationUsesOnlyTheCore(String root) {
         return classes()
                 .that()
                 .resideInAPackage(root + ".application..")
                 .should()
                 .onlyDependOnClassesThat(
-                        jdkWithoutPersistence().or(inside(root + ".domain")).or(inside(root + ".application")))
-                .allowEmptyShould(true);
+                        jdkWithoutPersistence().or(inside(root + ".domain")).or(inside(root + ".application")));
     }
 
-    private static ArchRule inboundAdaptersStayOutOfOutboundOnes(String root) {
+    static ArchRule inboundAdaptersStayOutOfOutboundOnes(String root) {
         return noClasses()
                 .that()
                 .resideInAPackage(root + ".adapter.in..")
                 .should()
                 .dependOnClassesThat()
-                .resideInAPackage(root + ".adapter.out..")
-                .allowEmptyShould(true);
+                .resideInAPackage(root + ".adapter.out..");
+    }
+
+    // An inbound adapter goes through a use case: no SQL, and no outbound port of its own.
+    private static ArchRule inboundAdaptersStayAwayFromTheStore(String root) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".adapter.in..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.jooq..", "java.sql..", root + ".application.port.out..");
     }
 
     private static ArchRule outboundAdaptersStayOutOfInboundOnes(String root) {
@@ -61,8 +80,7 @@ final class ArchitectureRules {
                 .resideInAPackage(root + ".adapter.out..")
                 .should()
                 .dependOnClassesThat()
-                .resideInAPackage(root + ".adapter.in..")
-                .allowEmptyShould(true);
+                .resideInAPackage(root + ".adapter.in..");
     }
 
     private static ArchRule nothingButConfigUsesConfig(String root) {

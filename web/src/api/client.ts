@@ -34,13 +34,29 @@ export async function getAccountBalance(accountId: string, signal: AbortSignal):
 
   // A proxy in front of edge-api can answer with a page of its own, which is not JSON.
   const body: unknown = await response.json().catch(() => undefined);
-  if (response.ok && body !== undefined) {
-    return body as AccountBalance;
+  if (response.ok && hasBalance(body)) {
+    return body;
   }
   if (isProblem(body)) {
     throw new ProblemError(body);
   }
   throw new Error(`The API did not answer as expected (HTTP ${response.status}).`);
+}
+
+// The page formats the amount and the currency, so an answer without them is not used.
+function hasBalance(body: unknown): body is AccountBalance {
+  if (typeof body !== 'object' || body === null || !('balance' in body)) {
+    return false;
+  }
+  const { balance } = body;
+  return (
+    typeof balance === 'object' &&
+    balance !== null &&
+    'amount' in balance &&
+    typeof balance.amount === 'number' &&
+    'currency' in balance &&
+    typeof balance.currency === 'string'
+  );
 }
 
 function isProblem(body: unknown): body is Problem {

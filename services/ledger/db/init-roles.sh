@@ -19,6 +19,11 @@ ALTER ROLE ledger_migrator SET lock_timeout = '5s';
 ALTER ROLE ledger_platform SET lock_timeout = '2s';
 ALTER ROLE ledger_platform SET statement_timeout = '5s';
 ALTER ROLE ledger_platform SET idle_in_transaction_session_timeout = '10s';
+-- So that the server notices a client that vanished: idle 5 s, then 3 probes 2 s apart; unacknowledged data 10 s.
+ALTER ROLE ledger_platform SET tcp_keepalives_idle = '5s';
+ALTER ROLE ledger_platform SET tcp_keepalives_interval = '2s';
+ALTER ROLE ledger_platform SET tcp_keepalives_count = 3;
+ALTER ROLE ledger_platform SET tcp_user_timeout = '10s';
 
 CREATE DATABASE ledger OWNER ledger_migrator;
 -- PUBLIC may otherwise create temporary tables in any database it can connect to.
