@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# "make up": builds the images, starts the core, obs and ui profiles and waits until they are healthy.
+# "make up": builds the images, starts the core, obs and ui profiles and waits until they are healthy. With
+# LOCALSTACK_AUTH_TOKEN set, it then starts the cloud profile and applies Terraform (tools/cloud.sh).
 # "make up-core" runs "tools/up.sh core": the core profile only, no console, and the services export no telemetry.
 set -euo pipefail
 
@@ -57,6 +58,18 @@ if [[ -n $ATLAS_OTLP_ENDPOINT ]]; then
   done
 fi
 
+# No service needs LocalStack yet, so the stack is useful without a token, and CI runs it that way.
+if [[ $with_console == false ]]; then
+  cloud="not started: 'make up-core' never starts it."
+elif tools/cloud.sh token-set; then
+  echo
+  echo "LOCALSTACK_AUTH_TOKEN is set: starting the cloud part."
+  tools/cloud.sh up || fail "the cloud part did not start or apply."
+  cloud="LocalStack is up and Terraform is applied."
+else
+  cloud="not started: LOCALSTACK_AUTH_TOKEN is not set. See README.md, section \"The cloud part\"."
+fi
+
 api=$(compose port edge-api 8080)
 edge_ops=$(compose port edge-api 8082)
 ledger_ops=$(compose port ledger 8081)
@@ -84,5 +97,5 @@ cat <<END
 Try:
   curl -i http://$api/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
 
-Not part of it yet: Terraform and LocalStack.
+Cloud part (LocalStack and Terraform): $cloud
 END

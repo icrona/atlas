@@ -41,14 +41,21 @@ LocalStack emulates AWS services on one machine.
   fixed KMS key material survives a restart. If a service is not covered, that piece moves to an open-source emulator
   or into PostgreSQL, and this ADR is amended.
 - An earlier check by hand is recorded in [the spike note](../spikes/0001-localstack-free-plan.md).
+- Milestone 1 spike (2027-01-01, [spike note 0002](../spikes/0002-localstack-through-terraform.md)): the free plan
+  covers the S3, SQS, KMS and Secrets Manager resources created by Terraform, including notifications and redrive. A
+  value encrypted before a LocalStack restart decrypts after Terraform is applied again. One change to the rule below:
+  the `_custom_key_material_` tag does not work from Terraform, so the fixed material is imported with
+  `aws_kms_external_key`. The `_custom_id_` tag still fixes the id. Not yet checked: the run in CI.
 
 ### What the free plan leaves out
 
 Keeping state across restarts is not part of the free plan (LocalStack licensing page, read 2026-12-31). Three rules
 follow.
-- In the local, CI and `kind` profiles, Terraform creates the KMS keys with a fixed key id and fixed key material, using
-  LocalStack's `_custom_id_` and `_custom_key_material_` tags. Applying Terraform again after a restart then gives the
-  same keys, and the encrypted values in the databases stay readable. These tags exist only in LocalStack.
+- In the local, CI and `kind` profiles, Terraform creates the KMS keys with a fixed key id and fixed key material. The id
+  comes from LocalStack's `_custom_id_` tag, which exists only in LocalStack. The material is imported into an
+  external key (`aws_kms_external_key`): the `_custom_key_material_` tag does not work from Terraform (milestone 1
+  spike). Applying Terraform again after a restart then gives the same keys, and the encrypted values in the
+  databases stay readable.
 - Secrets created while running (webhook signing secrets) and queued messages are still lost on a restart. So locally
   the stack starts and stops together, and the way back from a LocalStack restart is a documented reset that wipes the
   databases, LocalStack and the simulated bank's volume together and seeds again.

@@ -56,8 +56,21 @@ no money moves yet. It has no login.
 Grafana is at <http://127.0.0.1:3000>, with no login: [how to find a trace](infra/observability/README.md).
 `make up-core` starts the stack without the console and telemetry.
 
-The rest of milestone 1 is not built yet: no Terraform or LocalStack, and no `X-Trace-Id` header. More:
-[the Compose stack](infra/compose/README.md), [the console](web/README.md).
+The `X-Trace-Id` header is not built yet. More: [the Compose stack](infra/compose/README.md),
+[the console](web/README.md).
+
+### The cloud part
+
+Terraform creates the first cloud resources (a bucket, queues, keys, a secret) on LocalStack, a local emulator of AWS.
+Nothing else needs it yet, and everything above runs without it. It needs a token of your own:
+
+1. Create a free account at <https://app.localstack.cloud/> and copy your auth token. The free plan is for
+   non-commercial use.
+2. Put it in a file `.env` at the root of the repository, as `LOCALSTACK_AUTH_TOKEN=<your token>`
+   (see [`.env.example`](.env.example)). The file is git-ignored. An exported variable works too.
+3. Run `make up`, or `make cloud-up` for the cloud part alone. Then `make spike` checks it.
+
+More: [the Terraform code](infra/terraform/README.md).
 
 ## How this project is built
 

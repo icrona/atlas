@@ -4,7 +4,9 @@ Run the `make` targets from the repository root.
 
 | Command | Does |
 |---|---|
-| `make up` | Builds the images, starts the `core`, `obs` and `ui` profiles and waits until they are healthy |
+| `make up` | Builds the images, starts the `core`, `obs` and `ui` profiles and waits until they are healthy. With a LocalStack token set, also `cloud`. |
+| `make cloud-up` | Starts the `cloud` profile alone and applies [Terraform](../terraform/README.md) |
+| `make spike` | Checks the cloud resources. It restarts LocalStack. |
 | `make up-core` | The same with `core` only: no console, and the services export no telemetry |
 | `make ps` | Lists the containers |
 | `make logs` | Shows the last log lines. `make logs ARGS=--follow` keeps reading. |
@@ -14,7 +16,7 @@ Run the `make` targets from the repository root.
 | `make down` | Removes the containers and volumes of the project `atlas`, and nothing else |
 
 For any other Compose command use `tools/compose.sh`, for example `tools/compose.sh --profile core restart ledger`.
-It sets the project name and reads `versions.env` and `dev.env`.
+It sets the project name and reads `.env` (if there is one), `versions.env` and `dev.env`.
 
 A service gets its telemetry endpoint from `make up`. If Compose recreates `ledger` or `edge-api` by hand, export
 `ATLAS_OTLP_ENDPOINT=http://otel-collector:4318` first, or it runs without telemetry.
@@ -28,11 +30,11 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 | `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-api` | Built |
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | [The console](../../web/README.md) | Built |
-| `cloud` | LocalStack and the Terraform apply | Not yet |
+| `cloud` | LocalStack and the [Terraform apply](../terraform/README.md) | Built. Needs a token. |
 
 The [design](../../docs/05-operations-view.md#6-compose-profiles) puts LocalStack in `core`, because later services
-need it. No service needs it in milestone 1, so it has its own profile until one does. That keeps `make up` free of
-the LocalStack token for now.
+need it. No service needs it in milestone 1, so it has its own profile until one does. That keeps `make up` usable
+without a LocalStack token for now: it says whether it started `cloud`. `make up-core` never does.
 
 ## Start order
 
@@ -41,6 +43,7 @@ the LocalStack token for now.
 3. `ledger` starts only after the migration succeeded.
 4. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
 5. `console` waits for nothing. Without `edge-api` the page shows an error.
+6. With `cloud`, after the rest is healthy: `localstack` starts, then `terraform-apply` applies, checks and exits.
 
 ## Ports
 
@@ -54,6 +57,7 @@ All on 127.0.0.1. Change a port in `dev.env`, or set the variable in your shell.
 | 8081 | `ATLAS_LEDGER_OPS_PORT` | `ledger` operations |
 | 15432 | `ATLAS_POSTGRES_PORT` | PostgreSQL, for debugging |
 | 3000 | `ATLAS_GRAFANA_PORT` | Grafana, with `obs` |
+| 4566 | `ATLAS_LOCALSTACK_PORT` | LocalStack, with `cloud` |
 
 Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`, `edge-api:8080`.
 
@@ -62,7 +66,9 @@ Inside the network `atlas`, services reach each other by name: `postgres:5432`, 
 - [`dev.env`](dev.env) holds the development defaults, so a fresh clone needs no other file.
 - Its passwords are public. They are for this stack only.
 - A variable set in your shell wins over `dev.env`.
-- The root `.env` is not read.
+- The root `.env` is optional and git-ignored. It holds `LOCALSTACK_AUTH_TOKEN`, which only `localstack` gets.
+  `dev.env` wins over it for every variable that `dev.env` sets, so change those in your shell.
+- `ATLAS_ENV_FILE=/dev/null` runs as if there were no `.env`.
 
 ## Reset
 
@@ -86,9 +92,12 @@ make down && make up
 | `prometheus` | 192 MB |
 | `loki` | 192 MB |
 | `grafana` | 256 MB |
+| `localstack` | 768 MB |
+| `terraform-apply` | 512 MB, and it exits |
 
-- Each one runs as a non-root user, with a read-only root file system, no capabilities and `no-new-privileges`.
-- They restart unless you stop them. `ledger-migrate` never restarts.
+- Each one runs with no capabilities and `no-new-privileges`, as a non-root user with a read-only root file system.
+  `localstack` is the exception: its image runs as root and writes to its own file system.
+- They restart unless you stop them. `ledger-migrate`, `terraform-apply` and `localstack` never restart.
 
 ## A Docker that is not at the default socket
 
