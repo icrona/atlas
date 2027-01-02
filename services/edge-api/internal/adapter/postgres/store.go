@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	// acquireWait caps the wait for a connection (calls between services). Past it the call is turned away.
-	acquireWait = 250 * time.Millisecond
+	// slotWait caps the wait for a connection that another request holds (calls between services). Past it the call is
+	// turned away. Opening a new connection is not waiting, and has its own limit.
+	slotWait = 250 * time.Millisecond
 	// connectTimeout bounds a connection to a server that does not answer.
 	connectTimeout = 2 * time.Second
 )
@@ -27,6 +28,8 @@ const (
 // Store reads and writes the edge database with the service's role.
 type Store struct {
 	pool *pgxpool.Pool
+	// slots has one place for each connection of the pool. The pool's own wait also covers opening a connection.
+	slots chan struct{}
 }
 
 // Open returns a store. It does not connect yet, so that edge-api starts while the database is away.
@@ -45,7 +48,7 @@ func Open(ctx context.Context, databaseURL, user, password string, poolSize int)
 	if err != nil {
 		return nil, fmt.Errorf("database pool: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{pool: pool, slots: make(chan struct{}, poolSize)}, nil
 }
 
 // Close ends the connections.
@@ -170,14 +173,19 @@ func (t keyTransaction) ConfirmKey(ctx context.Context, marketplaceID, keyID str
 
 // withConnection runs work on a connection, and says in the words of the use cases what went wrong.
 func (s *Store) withConnection(ctx context.Context, work func(*pgxpool.Conn) error) error {
-	acquire, cancel := context.WithTimeout(ctx, acquireWait)
-	defer cancel()
-	conn, err := s.pool.Acquire(acquire)
+	wait := time.NewTimer(slotWait)
+	defer wait.Stop()
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	case <-wait.C:
+		return fmt.Errorf("%w: every database connection is taken", app.ErrOverloaded)
+	case <-ctx.Done():
+		return fmt.Errorf("%w: database: %w", app.ErrUnavailable, ctx.Err())
+	}
+	// With a place taken there is a connection, or room to open one.
+	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
-		// With every connection taken the instance is busy. Otherwise the database does not answer.
-		if stat := s.pool.Stat(); errors.Is(err, context.DeadlineExceeded) && stat.AcquiredConns() >= stat.MaxConns() {
-			return fmt.Errorf("%w: no database connection", app.ErrOverloaded)
-		}
 		return fmt.Errorf("%w: database: %w", app.ErrUnavailable, err)
 	}
 	defer conn.Release()

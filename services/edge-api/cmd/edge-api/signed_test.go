@@ -567,3 +567,32 @@ func getStatus(t *testing.T, url string) int {
 	_ = response.Body.Close()
 	return response.StatusCode
 }
+
+func TestSlice8AStoreWithEveryConnectionTakenTurnsTheCallAway(t *testing.T) {
+	db := newDatabase(t, true)
+	db.marketplace(t, marketA, "ACTIVE")
+	store, err := postgres.Open(context.Background(), dsn("", "", db.name), "edge_app", appPassword, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		done <- store.InKeyTransaction(context.Background(), func(app.KeyTransaction) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	if _, err := store.FindKey(context.Background(), domain.NewKeyID()); !errors.Is(err, app.ErrOverloaded) {
+		t.Errorf("with the pool taken: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FindKey(context.Background(), domain.NewKeyID()); !errors.Is(err, app.ErrNotFound) {
+		t.Errorf("with the pool free: %v", err)
+	}
+}
