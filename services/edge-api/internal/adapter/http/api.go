@@ -1,0 +1,121 @@
+// Package httpadapter is what calls into edge-api over HTTP: the REST routes and the operations routes.
+package httpadapter
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/google/uuid"
+
+	"github.com/icrona/atlas/services/edge-api/internal/app"
+	"github.com/icrona/atlas/services/edge-api/internal/gen/api"
+)
+
+// canonicalUUIDLength is the length of 8-4-4-4-12. The generated parser also takes braces, a URN prefix and no
+// hyphens, which the contract does not.
+const canonicalUUIDLength = 36
+
+type server struct {
+	balances *app.Balances
+	logger   *slog.Logger
+}
+
+// NewAPI returns the handler of the API port. The development routes exist only when devRoutes is true.
+func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Handler {
+	s := &server{balances: balances, logger: logger}
+	mux := http.NewServeMux()
+	// Every path nothing else claims, so that "no such route" is a problem body too.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, r, http.StatusNotFound, api.NOTFOUND, "There is nothing at this path.")
+	})
+	if devRoutes {
+		api.HandlerWithOptions(s, api.StdHTTPServerOptions{
+			BaseRouter: mux,
+			ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
+				writeInvalidAccountID(w, r)
+			},
+		})
+	}
+	return s.recover(mux)
+}
+
+// GetDevAccountBalance serves GET /dev/v1/accounts/{accountId}/balance.
+func (s *server) GetDevAccountBalance(w http.ResponseWriter, r *http.Request, accountID openapi_types.UUID) {
+	if len(r.PathValue("accountId")) != canonicalUUIDLength {
+		writeInvalidAccountID(w, r)
+		return
+	}
+
+	account, err := s.balances.Get(r.Context(), accountID.String())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id, err := uuid.Parse(account.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The contract type, not the protobuf message: its JSON leaves out an amount of zero.
+	writeJSON(w, http.StatusOK, "application/json", api.AccountBalance{
+		AccountId: id,
+		Type:      account.Type,
+		Balance:   api.Money{Amount: account.Balance.AmountMinor, Currency: account.Balance.Currency},
+	})
+}
+
+func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, app.ErrNotFound):
+		writeProblem(w, r, http.StatusNotFound, api.NOTFOUND, "There is no account with this id.")
+	case errors.Is(err, app.ErrInvalidArgument):
+		writeInvalidAccountID(w, r)
+	case errors.Is(err, app.ErrDeadlineExceeded):
+		s.log(r, slog.LevelWarn, "the ledger did not answer in time", err)
+		writeProblem(w, r, http.StatusGatewayTimeout, api.DEADLINEEXCEEDED, "The request took too long.")
+	case errors.Is(err, app.ErrUnavailable):
+		s.log(r, slog.LevelWarn, "the ledger cannot be reached", err)
+		w.Header().Set("Retry-After", retryAfterSeconds)
+		writeProblem(w, r, http.StatusServiceUnavailable, api.UNAVAILABLE, "The ledger cannot be reached.")
+	default:
+		s.log(r, slog.LevelError, "the request failed", err)
+		writeProblem(w, r, http.StatusInternalServerError, api.INTERNAL, "Something went wrong.")
+	}
+}
+
+// recover answers a panic with a problem body instead of a closed connection.
+func (s *server) recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				s.logger.LogAttrs(r.Context(), slog.LevelError, "panic", slog.Any("panic", v),
+					slog.String("path", r.URL.Path))
+				writeProblem(w, r, http.StatusInternalServerError, api.INTERNAL, "Something went wrong.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// log writes what went wrong. It never writes a request or response body.
+func (s *server) log(r *http.Request, level slog.Level, message string, err error) {
+	s.logger.LogAttrs(r.Context(), level, message,
+		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()))
+}
+
+func writeJSON(w http.ResponseWriter, status int, contentType string, body any) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		// The bodies are plain structs of strings and numbers, so this cannot happen.
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	// A failed write means the client has gone. There is nobody left to tell.
+	_, _ = w.Write(encoded)
+}

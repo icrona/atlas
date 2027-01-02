@@ -1,0 +1,98 @@
+// Package config reads the configuration of edge-api from the environment.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+)
+
+// Profile names the environment the service runs in.
+type Profile string
+
+// The environments of the design.
+const (
+	Local Profile = "local"
+	CI    Profile = "ci"
+	Kind  Profile = "kind"
+)
+
+// DevRoutes says whether the development routes exist. It names the profiles that have them, so that a new
+// profile does not get them by accident.
+func (p Profile) DevRoutes() bool {
+	return p == Local || p == CI
+}
+
+// The environment variables.
+const (
+	ProfileVar    = "ATLAS_PROFILE"
+	HTTPAddrVar   = "EDGE_API_HTTP_ADDR"
+	OpsAddrVar    = "EDGE_API_OPS_ADDR"
+	LedgerAddrVar = "EDGE_API_LEDGER_ADDR"
+)
+
+// Config is everything edge-api takes from its environment.
+type Config struct {
+	Profile    Profile
+	HTTPAddr   string
+	OpsAddr    string
+	LedgerAddr string
+}
+
+// Load reads and checks the configuration. The error names every variable that is wrong.
+func Load(getenv func(string) string) (Config, error) {
+	var problems []error
+	c := Config{
+		Profile:    Profile(getenv(ProfileVar)),
+		HTTPAddr:   orDefault(getenv(HTTPAddrVar), ":8080"),
+		OpsAddr:    OpsAddr(getenv),
+		LedgerAddr: getenv(LedgerAddrVar),
+	}
+
+	switch c.Profile {
+	case Local, CI, Kind:
+	case "":
+		problems = append(problems, fmt.Errorf("%s is required: local, ci or kind", ProfileVar))
+	default:
+		problems = append(problems, fmt.Errorf("%s is %q: it must be local, ci or kind", ProfileVar, c.Profile))
+	}
+
+	for _, a := range []struct{ name, value string }{{HTTPAddrVar, c.HTTPAddr}, {OpsAddrVar, c.OpsAddr}} {
+		if _, err := port(a.value); err != nil {
+			problems = append(problems, fmt.Errorf("%s is %q: it must be [host]:port", a.name, a.value))
+		}
+	}
+
+	if c.LedgerAddr == "" {
+		problems = append(problems, fmt.Errorf("%s is required, for example ledger:9090", LedgerAddrVar))
+	} else if host, err := port(c.LedgerAddr); err != nil || host == "" {
+		problems = append(problems, fmt.Errorf("%s is %q: it must be host:port", LedgerAddrVar, c.LedgerAddr))
+	}
+
+	return c, errors.Join(problems...)
+}
+
+// OpsAddr is the address of the operations port. The health check needs it without the rest of the configuration.
+func OpsAddr(getenv func(string) string) string {
+	return orDefault(getenv(OpsAddrVar), ":8082")
+}
+
+// port checks a [host]:port address and returns its host.
+func port(addr string) (string, error) {
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", err
+	}
+	if _, err := strconv.ParseUint(p, 10, 16); err != nil {
+		return "", err
+	}
+	return host, nil
+}
+
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}

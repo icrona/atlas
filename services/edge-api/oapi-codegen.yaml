@@ -1,0 +1,6 @@
+# The HTTP types and server interface, from contracts/openapi/edge-api.yaml.
+package: api
+generate:
+  models: true
+  std-http-server: true
+output: internal/gen/api/api.gen.go

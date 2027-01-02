@@ -52,3 +52,6 @@ crash.log
 *.log
 tmp/
 .volumes/
+
+# Go code generated from contracts/
+services/edge-api/internal/gen/
