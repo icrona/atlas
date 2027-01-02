@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# "make up": builds the images, starts the core and obs profiles and waits until they are healthy.
-# "make up-core" runs "tools/up.sh core": the core profile only, and the services export no telemetry.
+# "make up": builds the images, starts the core, obs and ui profiles and waits until they are healthy.
+# "make up-core" runs "tools/up.sh core": the core profile only, no console, and the services export no telemetry.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 case "${1:-all}" in
   all)
-    profiles=(--profile core --profile obs)
+    profiles=(--profile core --profile obs --profile ui)
     export ATLAS_OTLP_ENDPOINT=http://otel-collector:4318
+    with_console=true
     ;;
   core)
     profiles=(--profile core)
     export ATLAS_OTLP_ENDPOINT=
+    with_console=false
     ;;
   *)
     echo "usage: tools/up.sh [core]" >&2
@@ -64,6 +66,11 @@ cat <<END
 
 The stack is up and the migration has completed.
 
+END
+if [[ $with_console == true ]]; then
+  echo "  Console               http://$(compose port console 8080)"
+fi
+cat <<END
   edge-api API          http://$api
   edge-api operations   http://$edge_ops/readyz
   ledger operations     http://$ledger_ops/readyz
@@ -77,5 +84,5 @@ cat <<END
 Try:
   curl -i http://$api/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
 
-Not part of it yet: the console and Terraform.
+Not part of it yet: Terraform and LocalStack.
 END

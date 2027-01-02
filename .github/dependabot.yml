@@ -9,6 +9,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directories:
+      - /web
+      - /e2e
+    schedule:
+      interval: weekly
   - package-ecosystem: gomod
     directory: /services/edge-api
     schedule:

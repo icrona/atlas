@@ -5,16 +5,16 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up up-core down logs ps smoke trace-check test test-java test-go lint lint-docs lint-contracts lint-java lint-go breaking e2e generate \
-	generate-java generate-go
+.PHONY: help up up-core down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web breaking e2e generate \
+	generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
 
-up: ## Build and start the stack with telemetry, and wait until it is healthy (needs Docker)
+up: ## Build and start the stack with console and telemetry, and wait until healthy (needs Docker)
 	tools/up.sh
 
-up-core: ## The same without the telemetry stack
+up-core: ## The same without the console and the telemetry stack
 	tools/up.sh core
 
 down: ## Stop the stack and remove its containers and volumes
@@ -32,8 +32,7 @@ smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
 trace-check: ## Check that one request is one trace across both services and the database (after "make up")
 	tools/trace-check.sh
 
-test: test-java test-go ## Run the unit and integration tests that exist
-	@echo "Java and Go tests passed. There are no console tests yet."
+test: test-java test-go test-web ## Run the unit and integration tests
 
 test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 	./gradlew test
@@ -41,13 +40,26 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
 
-lint: lint-docs lint-contracts lint-java lint-go ## Run the linters that exist
+lint: lint-docs lint-contracts lint-java lint-go lint-web ## Run the linters that exist
 
 lint-java: ## Check Java formatting and architecture rules
 	./gradlew spotlessCheck :ledger:test --tests 'dev.atlas.ledger.architecture.*'
 
 lint-go: generate-go ## Check Go formatting, vet, lint and import boundaries (needs Docker)
 	tools/lint-go.sh
+
+test-web: web/node_modules/.package-lock.json ## Run the console tests (needs Node $(NODE_VERSION))
+	cd web && npm test
+
+lint-web: web/node_modules/.package-lock.json ## ESLint, formatting and types of the console
+	cd web && npm run lint
+
+# npm writes this file on every install, so packages are installed again only when the package files change.
+web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	cd web && npm ci --no-fund
+
+e2e/node_modules/.package-lock.json: e2e/package.json e2e/package-lock.json
+	cd e2e && npm ci --no-fund
 
 lint-docs: ## Check links and anchors in Markdown files
 	python3 tools/check_links.py
@@ -59,14 +71,16 @@ lint-contracts: ## Lint contracts/ and check for breaking changes (needs Docker)
 breaking: ## Only the breaking-change check, against BASE
 	tools/contracts.sh breaking "$(BASE)"
 
-e2e: ## Run the Playwright test (not possible yet)
-	@echo "No end-to-end test ran. There is no test yet." >&2
-	@exit 1
+e2e: e2e/node_modules/.package-lock.json ## Run the Playwright test against the running stack (after "make up")
+	cd e2e && npm test
 
-generate: generate-java generate-go ## Regenerate code from contracts/ (Java and Go)
+generate: generate-java generate-go generate-web ## Regenerate code from contracts/
 
 generate-java:
 	./gradlew generateProto
 
 generate-go:
 	tools/generate-go.sh
+
+generate-web: web/node_modules/.package-lock.json
+	cd web && npm run generate

@@ -1,0 +1,5 @@
+dist
+src/api/gen
+package-lock.json
+# Markdown follows the repository's style, not Prettier's.
+*.md

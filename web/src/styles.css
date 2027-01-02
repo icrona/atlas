@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 40rem;
+  padding: 1rem;
+}
+
+header {
+  align-items: baseline;
+  border-bottom: 1px solid;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.card {
+  border: 1px solid;
+  border-radius: 0.5rem;
+  margin-top: 1.5rem;
+  padding: 0 1rem;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  border-left: 0.25rem solid #c0392b;
+  padding-left: 0.75rem;
+}

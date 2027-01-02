@@ -1,4 +1,4 @@
-# The build context of the service images. Everything is left out unless it is listed, so no local file can slip in.
+# The build context of the images. Everything is left out unless it is listed, so no local file can slip in.
 *
 !gradlew
 !gradle/
@@ -18,5 +18,15 @@
 !services/edge-api/oapi-codegen.yaml
 !services/edge-api/cmd/
 !services/edge-api/internal/
+!web/package.json
+!web/package-lock.json
+!web/openapi-ts.config.ts
+!web/tsconfig.json
+!web/vite.config.ts
+!web/nginx.conf
+!web/index.html
+!web/public/
+!web/src/
 # Made by the build itself.
+web/src/api/gen/
 services/edge-api/internal/gen/

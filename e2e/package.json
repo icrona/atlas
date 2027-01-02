@@ -1,0 +1,17 @@
+{
+  "name": "atlas-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2"
+  },
+  "scripts": {
+    "test": "tsc && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3"
+  }
+}

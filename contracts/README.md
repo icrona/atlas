@@ -45,4 +45,4 @@ Docker must be running. The tools run from images pinned in [`versions.env`](../
 |---|---|
 | Java | The Gradle build, for `services/ledger`. It writes into `build/`. |
 | Go | `tools/generate-go.sh`, for `services/edge-api`: `buf` for protobuf, `oapi-codegen` for the HTTP types and server interface. It writes into `internal/gen/`. |
-| TypeScript | Arrives with `web/` |
+| TypeScript | `@hey-api/openapi-ts`, for `web/`: types only. It writes into `src/api/gen/`. |

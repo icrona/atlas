@@ -55,3 +55,6 @@ tmp/
 
 # Go code generated from contracts/
 services/edge-api/internal/gen/
+
+# TypeScript generated from contracts/
+web/src/api/gen/
