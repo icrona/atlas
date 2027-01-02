@@ -12,6 +12,9 @@ import (
 // retryAfterSeconds matches the longest wait before the ledger client reconnects.
 const retryAfterSeconds = "2"
 
+// overloadedRetryAfterSeconds is short: load is shed per call, and the next one may well get through.
+const overloadedRetryAfterSeconds = "1"
+
 // traceHeader is the response header with the trace id of the request.
 const traceHeader = "X-Trace-Id"
 

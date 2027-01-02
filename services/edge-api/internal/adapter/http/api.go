@@ -97,6 +97,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.log(r, slog.LevelWarn, "the ledger cannot be reached", err)
 		w.Header().Set("Retry-After", retryAfterSeconds)
 		writeProblem(w, r, http.StatusServiceUnavailable, api.UNAVAILABLE, "The ledger cannot be reached.")
+	case errors.Is(err, app.ErrOverloaded):
+		s.log(r, slog.LevelWarn, "the ledger is shedding load", err)
+		w.Header().Set("Retry-After", overloadedRetryAfterSeconds)
+		writeProblem(w, r, http.StatusServiceUnavailable, api.OVERLOADED, "The service is busy.")
 	default:
 		s.log(r, slog.LevelError, "the request failed", err)
 		writeProblem(w, r, http.StatusInternalServerError, api.INTERNAL, "Something went wrong.")

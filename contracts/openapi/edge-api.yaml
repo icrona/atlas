@@ -94,7 +94,9 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Unavailable:
-      description: 'UNAVAILABLE: something the request needs cannot be reached.'
+      description: >-
+        UNAVAILABLE: something the request needs cannot be reached. OVERLOADED: the request was shed before anything
+        was written.
       headers:
         X-Trace-Id:
           $ref: '#/components/headers/TraceId'
@@ -202,5 +204,6 @@ components:
         - VALIDATION_FAILED
         - NOT_FOUND
         - INTERNAL
+        - OVERLOADED
         - UNAVAILABLE
         - DEADLINE_EXCEEDED

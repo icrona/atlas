@@ -80,6 +80,7 @@ func TestErrorsAreProblemBodies(t *testing.T) {
 		"refused argument":   {app.ErrInvalidArgument, 400, "VALIDATION_FAILED"},
 		"deadline":           {app.ErrDeadlineExceeded, 504, "DEADLINE_EXCEEDED"},
 		"ledger unreachable": {app.ErrUnavailable, 503, "UNAVAILABLE"},
+		"ledger overloaded":  {app.ErrOverloaded, 503, "OVERLOADED"},
 		"anything else":      {errors.New("a secret detail"), 500, "INTERNAL"},
 	}
 	for name, tc := range cases {
