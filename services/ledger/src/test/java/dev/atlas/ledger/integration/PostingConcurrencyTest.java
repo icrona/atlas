@@ -13,6 +13,7 @@ import dev.atlas.contracts.ledger.v1.PostEntryRequest;
 import dev.atlas.contracts.ledger.v1.PostEntryResponse;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +64,7 @@ class PostingConcurrencyTest {
     // The posters retry, so a deadlock would not show in what they get back.
     @AfterEach
     void noDeadlockAndTheBooksStayRight() throws InterruptedException {
+        harness.clock.reset();
         // The log has a deadlock at once. The server's counter follows a little later.
         Thread.sleep(1_500);
         assertThat(deadlocksLogged()).as("deadlocks in the server's log").isEqualTo(deadlocksLoggedBefore);
@@ -189,6 +191,10 @@ class PostingConcurrencyTest {
     @Test
     void aReaderPagingByAccountWhileEntriesArePostedMissesNone() throws Exception {
         var seller = harness.open(shop, "SELLER_PENDING");
+        // The order holds only while the database's clock does not step back (system design, section 3), and the clock
+        // of a Docker virtual machine can. The test's clock only goes forward, so what is tested is the order of locks
+        // and commits.
+        harness.clock.crawlFrom(Instant.now());
         var posted = new AtomicInteger();
 
         var results = atOnce(9, worker -> () -> {
