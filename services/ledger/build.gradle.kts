@@ -32,6 +32,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)
     testImplementation(libs.archunit)
+    testImplementation(libs.jqwik)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.postgresql)
@@ -122,6 +123,8 @@ val postgresImage =
 
 tasks.test {
     useJUnitPlatform()
+    // jqwik keeps failing samples in a file; keep it out of the source tree.
+    systemProperty("jqwik.database", layout.buildDirectory.file("jqwik-database").get().asFile.path)
     inputs.file("db/init-roles.sh")
     systemProperty("atlas.postgres.image", postgresImage.get())
     testLogging {

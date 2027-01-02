@@ -8,6 +8,8 @@ grpc = "1.84.1"
 jooq = "3.21.10"
 protobuf-plugin = "0.10.1"
 archunit = "1.5.1"
+# Stay on 1.9: from 1.10 the engine prints text meant to steer coding tools into ignoring test results.
+jqwik = "1.9.3"
 spotless = "8.12.0"
 palantir-java-format = "2.103.0"
 
@@ -32,6 +34,7 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 assertj = { module = "org.assertj:assertj-core" }
 archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 
