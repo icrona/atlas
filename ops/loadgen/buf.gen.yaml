@@ -1,0 +1,18 @@
+# The ledger's Go client, generated into this module by generate.sh. The code is not committed.
+# The plugins are built at the versions in go.mod. Paths are seen from contracts/, where buf runs.
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/icrona/atlas/ops/loadgen/internal/gen
+inputs:
+  - directory: proto
+    paths: [proto/atlas/ledger/v1]
+plugins:
+  - local: protoc-gen-go
+    out: ../ops/loadgen/internal/gen
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: ../ops/loadgen/internal/gen
+    opt: paths=source_relative

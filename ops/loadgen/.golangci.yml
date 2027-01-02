@@ -1,0 +1,30 @@
+# Run with "make lint-go". The golangci-lint image is pinned in versions.env.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - noctx
+  settings:
+    depguard:
+      # The load tool knows the ledger by its contract only: the standard library, gRPC and protobuf, the histogram,
+      # the database driver for the lock waits, and itself.
+      rules:
+        contract-only:
+          list-mode: strict
+          files: ["!$test"]
+          allow:
+            - $gostd
+            - github.com/icrona/atlas/ops/loadgen
+            - github.com/HdrHistogram/hdrhistogram-go
+            - github.com/jackc/pgx/v5
+            - google.golang.org/grpc
+            - google.golang.org/protobuf
+
+formatters:
+  enable:
+    - gofmt
