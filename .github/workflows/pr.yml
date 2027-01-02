@@ -55,7 +55,7 @@ jobs:
       - name: Check Markdown links
         run: make lint-docs
 
-  # actionlint, shellcheck and the .env.example comparison. Any change outside documents and contracts runs it.
+  # actionlint, shellcheck, the .env.example comparison and the version pins. Any change outside documents and contracts runs it.
   repository:
     name: repository
     needs: changes
@@ -73,6 +73,8 @@ jobs:
         run: make lint-ci
       - name: Compare .env.example with the code
         run: make lint-env
+      - name: Compare the versions that are written more than once
+        run: make pins
 
   contracts:
     name: contracts

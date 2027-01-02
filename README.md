@@ -129,7 +129,8 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 1. `make pins` lists every pinned image with its tag.
 2. Check each against the publisher's releases. Change the tag and the digest together.
 3. Some versions are written twice (a Dockerfile, `go.mod`, `.nvmrc`, `versions.tf`). Change both.
-   `make pins` fails when `versions.env` and a Dockerfile pin one image differently.
+   `make pins` fails when `versions.env` and a Dockerfile pin one image differently, or when the Node, Go or JDK
+   version is not the same everywhere. CI runs it.
 
 ## Repository map
 
