@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -108,6 +109,26 @@ class LedgerIntegrationTest {
                             SQLException.class,
                             // 42501 is insufficient_privilege.
                             e -> assertThat(e.getSQLState()).isEqualTo("42501"));
+        }
+    }
+
+    // The architecture, section 7.5. The server ignores the TCP settings on a local socket; this is a TCP connection.
+    @ParameterizedTest
+    @CsvSource({
+        "lock_timeout, 2s",
+        "statement_timeout, 5s",
+        "idle_in_transaction_session_timeout, 10s",
+        "tcp_keepalives_idle, 5",
+        "tcp_keepalives_interval, 2",
+        "tcp_keepalives_count, 3",
+        "tcp_user_timeout, 10000"
+    })
+    void theRuntimeRoleHasItsTimeouts(String setting, String value) throws SQLException {
+        try (var connection = runtime();
+                var statement = connection.createStatement();
+                var result = statement.executeQuery("SHOW " + setting)) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getString(1)).isEqualTo(value);
         }
     }
 
