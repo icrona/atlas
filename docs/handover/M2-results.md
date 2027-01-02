@@ -56,6 +56,16 @@ What proves test 12 today:
 
 No automated test runs the Go checker after the 32-client Java test.
 
+### Test 12 under load
+
+- In a full `make test-java` run on a busy machine, test 12 failed once. Some of its samples of the trial-balance gauge
+  were empty. Every value that was reported was 0.
+- The ledger logged "The session of the leader locks is gone": the session did not pass its 2 s validity check. The
+  instance dropped its lead, and a leader that loses its lead stops reporting the gauge, as designed.
+- The test expects a value at every sample, so it fails when the lead is lost. Its class passed when run again.
+- An earlier full run the same night failed elsewhere: a PostgreSQL test container did not become ready in time.
+- Neither the code nor the test was changed for this.
+
 ## Definition of done
 
 The items of [the roadmap](../07-roadmap.md#milestone-2-ledger-core-about-15-weeks).
@@ -80,7 +90,7 @@ The game day diagnosed the deadlock from PostgreSQL's log, the ledger's logs and
 | Benchmark, 32 clients | 83.6, then 143.9 and 138.8; p99 387 ms, then 299 and 305 ms |
 | Target of 300 entries a second | Not shown to be met |
 | Mutation score | 99.5 %: 241 of 242 mutants. The one left is equivalent ([why](../../services/ledger/README.md#equivalent-mutants)) |
-| Java tests, `make test-java` | 444 tests in `ledger`, none failed or skipped: 163 integration, 150 domain, 82 adapter, 23 configuration, 16 architecture, 10 application. It took about 11 minutes, on 2027-01-02 |
+| Java tests, `make test-java` | 446 tests in `ledger`: 165 integration, 150 domain, 82 adapter, 23 configuration, 16 architecture, 10 application. On 2027-01-03 one failed in the full run and passed on a rerun of its class ([below](#test-12-under-load)) |
 | Game day | 79 and 20 deadlocks in 60 s with the defect, none without ([postmortem](../postmortems/2027-01-02-reversed-lock-order.md#impact)) |
 
 The machine is not the reference hardware. No figure here is a claim about the target.
