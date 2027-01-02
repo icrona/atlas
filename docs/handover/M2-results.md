@@ -38,10 +38,10 @@ The wrap-up adds the [postmortem](../postmortems/2027-01-02-reversed-lock-order.
 | 9 | A tenant unit of work cannot see another marketplace's rows | `JournalDatabaseIntegrationTest.theTenantRoleSeesItsMarketplaceOnlyAndNothingWithoutTheSetting`, `theTenantUnitOfWorkSeesItsMarketplaceOnlyAndLeavesNoSettingBehind`; `TokenAcceptanceTest.aTenantTokenSeesItsOwnMarketplaceOnly` | Integration; `java` | passes |
 | 10 | No token, expired, wrong audience or not on the allow-list: refused | `TokenAcceptanceTest.aCallWithoutATokenIsRefusedByEveryMethod`, `anExpiredTokenIsRefused`, `theWrongAudienceIsRefused`, `edgeApiMayNotPostOrOpenAnAccount`, `paymentsMayNotQuery` | Integration; `java` | passes |
 | 11 | A repeat in the next month returns the same entry | `PostingAcceptanceTest.acceptance11_aRepeatInTheNextMonthReturnsTheSameEntry` | Integration; `java` | passes |
-| 12 | Trial balance zero during the 32-client run; the checker passes after it | `ScheduledJobsIntegrationTest.acceptance12_theTrialBalanceStaysAtZeroDuringThe32ClientRun` | Integration; `java` | passes, without the Go checker: see [below](#test-12-and-the-invariant-checker) |
-| 13 | Mutation score at or above 85 % | `make mutation` | CI workflow `mutation` | passes: 99.5 % |
+| 12 | Trial balance zero during the 32-client run; the checker passes after it | `ScheduledJobsIntegrationTest.acceptance12_theTrialBalanceStaysAtZeroDuringThe32ClientRun` | Integration; `java` | **partly**, at the time: passes without the Go checker, and failed once under load. See [below](#test-12-and-the-invariant-checker) |
+| 13 | Mutation score at or above 85 % | `make mutation` | CI workflow `mutation` | passes: 99.5 %. The build enforces the 85 % threshold. The report is an artifact of the `mutation` workflow |
 | 14 | Every posting writes one outbox row with a `seq` and a trace context | `PostingAcceptanceTest.acceptance14_everyPostingWritesOneOutboxRowWithASeqAndATraceContext` | Integration; `java` | passes |
-| 15 | `make up`, `smoke`, `trace-check`, `e2e` still pass | The [full local check](#the-full-local-check) | CI job `smoke` | passes locally, `smoke` on the second attempt |
+| 15 | `make up`, `smoke`, `trace-check`, `e2e` still pass | The [full local check](#the-full-local-check) | CI job `smoke` | **partly**, at the time: passes locally, `smoke` only on the second attempt |
 
 ## Test 12 and the invariant checker
 
@@ -52,7 +52,9 @@ What proves test 12 today:
 - `make bench` runs the Go checker once, after the steps with 1, 8 and 32 clients. In the
   [deep dive](../deep-dives/hot-accounts.md#after-the-change) it passed after the baseline, on 32,518 entries, and
   after each later run. With 32 clients the two runs of the final code posted 143.9 and 138.8 entries a second.
-- The CI job `smoke` runs `make invariants` after `make smoke` and `make trace-check`. That run has no 32 clients.
+- At the time, the CI job `smoke` ran `make invariants` after `make smoke` and `make trace-check`. That CI run had no
+  entries at all: it checked three empty accounts. The pull request that closes the gate's conditions makes the job run
+  the checker last, after a load with 32 clients.
 
 No automated test runs the Go checker after the 32-client Java test.
 
@@ -64,7 +66,10 @@ No automated test runs the Go checker after the 32-client Java test.
   instance dropped its lead, and a leader that loses its lead stops reporting the gauge, as designed.
 - The test expects a value at every sample, so it fails when the lead is lost. Its class passed when run again.
 - An earlier full run the same night failed elsewhere: a PostgreSQL test container did not become ready in time.
-- Neither the code nor the test was changed for this.
+- Neither the code nor the test was changed for this at the time.
+- Changed with the gate's conditions: the test waits for a first value before the load and accepts an empty sample. Every
+  reported value must be 0, and one must be reported during the run. The log now tells a session that did not answer in
+  2 s from one that is gone.
 
 ## Definition of done
 
@@ -72,7 +77,7 @@ The items of [the roadmap](../07-roadmap.md#milestone-2-ledger-core-about-15-wee
 
 | Item | State | What proves it |
 |---|---|---|
-| I1 to I4 hold under a concurrent load test | Done | Tests 7 and 12; `PostingPropertiesTest`; the invariant checker passed after each benchmark run and after the game day's runs |
+| I1 to I4 hold under a concurrent load test | Done for I1, I3 and I4. I2 rests on privileges (test 8); no closed month existed for the checker to compare | Tests 7 and 12; `PostingPropertiesTest`; the invariant checker passed after each benchmark run and after the game day's runs |
 | A repeated key gets the same answer, including a refusal | Done | Tests 2, 3, 4; `PostingConcurrencyTest.manyCallsWithOneKeyMakeOneEntry` |
 | Entries stored by month; a key or bank reference stays unique across months | Done | Test 11; `UniqueAcrossMonthsTest.aBankReferenceRecordedInOneMonthIsRefusedASecondRecordingInTheNextMonth` and `anIdempotencyKeyReplayedInTheNextMonthGetsTheFirstAnswerAndMakesNoSecondEntry` |
 | The trial balance reports no difference during the load test | Done | Test 12; the gauge stayed 0 during the game day's runs |
@@ -89,6 +94,7 @@ The game day diagnosed the deadlock from PostgreSQL's log, the ledger's logs and
 | Benchmark, 8 clients, before and after the shorter hold | 81.6 entries a second, then 132.6 and 136.4; p99 157 ms, then 111 and 103 ms ([deep dive](../deep-dives/hot-accounts.md#after-the-change)) |
 | Benchmark, 32 clients | 83.6, then 143.9 and 138.8; p99 387 ms, then 299 and 305 ms |
 | Target of 300 entries a second | Not shown to be met |
+| Brief's rule, 600 entries a second with p99 under 150 ms | **Missed.** Best with the brief's pay-ins: 148.5 a second (8 clients, p99 99 ms, run after the step with 32). With 32 clients: 143.9 a second, p99 299 ms ([deep dive](../deep-dives/hot-accounts.md#after-the-change)) |
 | Mutation score | 99.5 %: 241 of 242 mutants. The one left is equivalent ([why](../../services/ledger/README.md#equivalent-mutants)) |
 | Java tests, `make test-java` | 446 tests in `ledger`: 165 integration, 150 domain, 82 adapter, 23 configuration, 16 architecture, 10 application. On 2027-01-03 one failed in the full run and passed on a rerun of its class ([below](#test-12-under-load)) |
 | Game day | 79 and 20 deadlocks in 60 s with the defect, none without ([postmortem](../postmortems/2027-01-02-reversed-lock-order.md#impact)) |
@@ -130,7 +136,7 @@ Run on 2027-01-02 on `origin/main`'s code (commit `febcc87`), from an empty stac
 | A malformed token could make the parser fail at run time | Every malformed token is refused the same way | `TokenInterceptorTest` | #27 |
 | A committed development key was not refused outside `local` and `ci` | The start fails, also when two callers share a key | `CallerKeysTest` | #27 |
 | Nothing pinned the lock order of tables in the single write statement | A test of what a waiting posting holds | `thePostingHoldsNoJournalTableWhileItWaitsForAccounts` | #33 |
-| A very large entry was refused as busy on every retry | At most 100 postings | `anEntryWithTheMostPostingsIsPostedWellInsideTheStatementTimeout` | #33 |
+| A very large entry was refused as busy on every retry | At most 100 postings | `anEntryWithTheMostPostingsIsPostedInsideTheStatementTimeout` | #33 |
 
 ## Deviations from the brief
 
@@ -144,6 +150,8 @@ The brief was changed in the same pull requests where the code needed it. Agains
 | Token leeway is 5 s, not 30 s | Tokens live 60 s |
 | A marketplace token reading another's account gets `NOT_FOUND`, not `PERMISSION_DENIED` | Row-level security does not reveal that the account exists |
 | Platform accounts come from migrations only | See the defects above |
+| The checker ran once after the three benchmark steps, not after each. | A violation stays in the rows, so one run after the steps finds it |
+| `RESOURCE_EXHAUSTED`/`OVERLOADED` after 250 ms is not in the brief's error table. | A call that finds no connection is turned away, not queued |
 
 ## Not verified
 
@@ -156,11 +164,15 @@ The brief was changed in the same pull requests where the code needed it. Agains
 - The `RESOURCE_BUSY` detail code as a caller receives it under a real deadlock. The load tool does not print it.
 - The nightly mutation run and its on-demand button were not checked from this machine.
 - The cause of the slow first request after a start.
+- `PostingLockTest` (most postings) once answered `ABORTED` under load. The test now sends such a call again and measures
+  no time.
+- The checker's output after the benchmarks was not kept.
+- The full local check has not been repeated since #34.
 
 ## Open
 
 - On milestone 2's code, `edge-api` turns `RESOURCE_EXHAUSTED` from the ledger into 500 `INTERNAL`. It should be 503
-  `OVERLOADED`. It is fixed in the first slice of [M3a-1](M3a-1.md#how-the-work-lands), pull request #34.
+  `OVERLOADED`. Fixed in #34, the first slice of [M3a-1](M3a-1.md#how-the-work-lands).
 - The Gradle distribution is downloaded during an image build with a 10 s connect timeout and no retry. It timed out
   in local builds.
 - No deadlock counter or alert ([action items](../postmortems/2027-01-02-reversed-lock-order.md#action-items)).
