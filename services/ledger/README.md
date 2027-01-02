@@ -1,26 +1,58 @@
 # ledger
 
-The only service that records money. In milestone 1 it does not record any yet. It answers one gRPC method,
-`atlas.ledger.v1.LedgerService/GetBalance` ([the contract](../../contracts/proto/atlas/ledger/v1/ledger.proto)):
+The only service that records money. It answers five gRPC methods of `atlas.ledger.v1.LedgerService`
+([the contract](../../contracts/proto/atlas/ledger/v1/ledger.proto)):
 
-- An unknown account answers `NOT_FOUND`. A malformed id answers `INVALID_ARGUMENT`.
-- A database that cannot be reached answers `UNAVAILABLE`.
+| Method | Does |
+|---|---|
+| `OpenAccount` | Opens an account of a marketplace in SGD, once for each key. A repeat with another body answers `ALREADY_EXISTS`. The platform's accounts come from migrations only. |
+| `PostEntry` | Posts one journal entry, the only way a balance changes ([how](../../docs/04-system-design.md#3-how-an-entry-is-posted)). |
+| `GetBalance` | One account and its balance. |
+| `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. With an account filter, paging on from the last id misses nothing. Without it, the listing is best effort. |
+| `TrialBalance` | All balances added up by normal side, and the difference. |
 
-The first migration creates the `accounts` table and three platform accounts, each with a balance of zero. Later ones
-create the journal, the stored answers, the bank movements and the outbox, with their privileges. Nothing writes to
-them yet. The other methods of the contract answer `UNIMPLEMENTED`.
-Not built yet: a statement timeout while posting must answer `ABORTED`. Today a cancelled statement answers
-`UNAVAILABLE`.
+Failures carry a detail code in a `google.rpc.ErrorInfo`
+([the table](../../docs/handover/M2.md#grpc)). Two more cases:
+
+- A reversed entry that is not in the journal answers `NOT_FOUND`.
+- A month with no partition, and a database that cannot be reached, answer `UNAVAILABLE`.
+- No database connection within 250 ms answers `RESOURCE_EXHAUSTED`, which callers do not retry.
+- A call whose deadline has passed answers `DEADLINE_EXCEEDED` and does nothing.
+
+The first migration creates the `accounts` table and three platform accounts. Later ones create the journal, the stored
+answers, the bank movements and the outbox, with their privileges. Posting writes one outbox row for each entry. The
+rows stay unpublished.
+
+### Not built yet
+
+- **Token check** (the token slice of milestone 2). There is none: every call is treated as `payments` with platform
+  scope. Anyone who can reach the port can post. `LedgerGrpcService.caller()` is where the check will supply the caller.
+- **Trial-balance scheduler** and its gauge (the trial balance slice).
+- **Partition creation job** and the leader lock (the same slice). Only the months the migration made exist.
+- **Invariant checker** and **load tool** (their own slices).
+- **Outbox relay** (milestone 3).
+
+## How an entry is posted
+
+- One transaction of the platform unit of work. Locks are taken in one order: the key (an advisory lock), the accounts in
+  ascending id order, then the bank reference.
+- A stored answer is returned after `confirmed_at` is written and committed.
+- Too little money is stored as the key's answer. No other refusal is stored, and none leaves a row behind.
+- Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is read after
+  the locks are held.
+- A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
 
 ## Layout
 
 | Package under `dev.atlas.ledger` | Holds |
 |---|---|
-| `domain` | `Account`, `AccountId`, `AccountType`, `Money` |
-| `application` | The use cases "get balance" and readiness |
-| `application.port.out` | What the use cases need from outside: the units of work, the account store and the schema version |
-| `adapter.in.grpc`, `adapter.in.ops` | The gRPC method, and the health endpoints |
+| `domain` | Accounts, journal entries, money, and the decision what to do with a request to post |
+| `application` | The use cases: open an account, post, the three queries, and readiness |
+| `application.port.out` | What the use cases need from outside: the units of work, the stores, the trace context and the schema version |
+| `adapter.in.grpc`, `adapter.in.ops` | The gRPC methods, and the health endpoints |
 | `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
+| `adapter.out.telemetry` | The current span, through the OpenTelemetry API |
+| `adapter.contract` | An entry as the contracts write it, for answers and events |
 | `config` | Wiring and the entry point |
 
 - ArchUnit tests fail the build when a dependency points the wrong way.
@@ -71,7 +103,9 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `ledger_checker` | The invariant checker | Read |
 
 - No runtime role can update or delete a journal row, or change the schema.
-- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`.
+- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and a single connection of
+  `ledger_platform` for readiness.
+- Every connection is read committed, which the locking relies on.
 - [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
   It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,
   `LEDGER_DB_PASSWORD`, `LEDGER_DB_TENANT_PASSWORD` and `LEDGER_DB_CHECKER_PASSWORD`.
@@ -94,6 +128,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
   range from the smallest UUID of its first millisecond to that of the next month.
 - The migration creates the current month and the next two with `ledger.create_month_partitions`. The function skips a
   month that is there. Nothing calls it on a schedule yet.
+- An entry for a month with no partition is refused and writes nothing.
 
 - The migration step is the same program with the argument `migrate`. It applies the migrations and exits:
   `docker run ... atlas/ledger migrate`.
@@ -112,6 +147,8 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `LEDGER_DB_TENANT_PASSWORD` | Service | Its password |
 | `LEDGER_DB_MIGRATOR_USER` | Migration step | `ledger_migrator` |
 | `LEDGER_DB_MIGRATOR_PASSWORD` | Migration step | Its password |
+| `LEDGER_DB_POOL_SIZE` | Service, optional | Connections of `ledger_platform`. Default 7 |
+| `LEDGER_DB_TENANT_POOL_SIZE` | Service, optional | Connections of `ledger_tenant`. Default 2 |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
 | `LEDGER_OPS_PORT` | Service, optional | Default 8081 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Service in the image, optional | Where traces, metrics and logs go (OTLP over HTTP). Empty: no agent, nothing exported |

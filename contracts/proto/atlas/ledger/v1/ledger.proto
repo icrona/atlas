@@ -29,9 +29,14 @@ service LedgerService {
   rpc PostEntry(PostEntryRequest) returns (PostEntryResponse);
 
   // Entries in the order of their ids, a page at a time.
+  // With account_id, a reader that pages on from the last id it saw misses no entry: the ids of one account's entries
+  // follow the order in which they were committed. Without it the listing is best effort: an entry that commits late
+  // can have an id below one already returned.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
 
-  // The sum of all debits and of all credits of the journal.
+  // Computed from the stored balances: those of debit-normal accounts added up as debits, the others as credits. The
+  // difference shows an entry that does not balance and a balance that drifted from its postings. Drifts that cancel
+  // out do not show: the invariant checker finds those, by recomputing from the postings.
   rpc TrialBalance(TrialBalanceRequest) returns (TrialBalanceResponse);
 }
 
@@ -59,7 +64,8 @@ message GetBalanceResponse {
 message OpenAccountRequest {
   // For example "seller:{seller id}:SELLER_PENDING".
   string idempotency_key = 1;
-  // A UUID. Empty for a platform account.
+  // A UUID. Required: the platform's own accounts are made by the ledger's migrations, and an opening without a
+  // marketplace is refused.
   string marketplace_id = 2;
   // An account type of the glossary, for example SELLER_PENDING.
   string type = 3;

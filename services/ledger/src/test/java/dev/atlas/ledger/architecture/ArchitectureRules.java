@@ -31,7 +31,12 @@ final class ArchitectureRules {
 
     // The use cases that may see every marketplace (architecture, section 4.6): posting, opening an account, the trial
     // balance, the schedulers, and queries under a platform token. Add a class here when it is written.
-    private static final List<String> PLATFORM_USE_CASES = List.of("application.GetBalanceService");
+    private static final List<String> PLATFORM_USE_CASES = List.of(
+            "application.GetBalanceService",
+            "application.ListEntriesService",
+            "application.OpenAccountService",
+            "application.PostEntryService",
+            "application.TrialBalanceService");
 
     // Beside the named use cases, only the wiring and the adapter that implements the port may know it.
     static ArchRule platformUnitOfWorkOnlyInNamedUseCases(String root) {
