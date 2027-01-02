@@ -1,6 +1,6 @@
 # ADR-0017: Testing strategy and the invariant checker
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

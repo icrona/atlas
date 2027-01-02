@@ -1,6 +1,6 @@
 # ADR-0005: One public monorepo
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

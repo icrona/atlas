@@ -1,6 +1,6 @@
 # ADR-0014: Identity, tenancy and isolation
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

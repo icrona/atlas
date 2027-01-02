@@ -1,6 +1,6 @@
 # ADR-0003: One service per bounded context
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

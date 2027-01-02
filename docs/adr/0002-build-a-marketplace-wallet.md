@@ -1,6 +1,6 @@
 # ADR-0002: Build a marketplace wallet
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context

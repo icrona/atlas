@@ -6,7 +6,7 @@ Which decisions shape Atlas, and where is each one explained? One file per decis
 An ADR is proposed until the pull request that adds it is merged. It is then accepted, and changed only by a later ADR.
 The one exception is an amendment that the ADR itself announces.
 
-All 22 records below are proposed.
+All 22 records below are accepted. The design was approved on 2027-01-01.
 
 | ADR | Title | Decision |
 |---|---|---|

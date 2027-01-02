@@ -1,6 +1,6 @@
 # ADR-0006: Money as integer minor units
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-31
 
 ## Context
