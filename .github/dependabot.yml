@@ -46,6 +46,7 @@ updates:
       - /ops/loadgen
       - /services/edge-api
       - /services/ledger
+      - /services/payments
       - /web
     schedule:
       interval: weekly

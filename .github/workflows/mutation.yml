@@ -1,4 +1,4 @@
-# Mutation testing of the ledger domain with PIT. It is separate from the "pr" workflow and not part of "gate": the
+# Mutation testing of the domains of ledger and payments with PIT. It is separate from the "pr" workflow and not part of "gate": the
 # milestone 2 brief runs it nightly and on demand. A pull request runs it only when it changes the domain or the PIT
 # setup, and a failure there does not block the merge. It needs no secret and no Docker.
 name: mutation
@@ -12,6 +12,8 @@ on:
       - 'services/ledger/src/main/java/**/domain/**'
       # Where PIT is configured, versioned, run and reported.
       - 'services/ledger/build.gradle.kts'
+      - 'services/payments/src/main/java/**/domain/**'
+      - 'services/payments/build.gradle.kts'
       - 'libs/java/src/main/java/**/token/**'
       - 'libs/java/build.gradle.kts'
       - 'gradle/libs.versions.toml'
@@ -58,6 +60,7 @@ jobs:
           name: pit-report
           path: |
             services/ledger/build/reports/pitest
+            services/payments/build/reports/pitest
             libs/java/build/reports/pitest
           if-no-files-found: warn
           retention-days: 14

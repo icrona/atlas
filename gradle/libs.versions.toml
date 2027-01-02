@@ -31,6 +31,8 @@ opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testi
 # Reads the internal token. The signature itself is checked with the JDK's Ed25519.
 nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose-jwt" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java" }
+# google.rpc: the details of a gRPC error.
+proto-google-common-protos = { module = "com.google.api.grpc:proto-google-common-protos" }
 kafka-clients = { module = "org.apache.kafka:kafka-clients" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
 grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }

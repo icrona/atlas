@@ -6,6 +6,8 @@ COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties versions.env
 COPY gradle/ gradle/
 COPY services/ledger/build.gradle.kts services/ledger/
 COPY libs/java/build.gradle.kts libs/java/
+# Gradle needs the build file of every project it includes.
+COPY services/payments/build.gradle.kts services/payments/
 # The OpenTelemetry Java agent, from Maven Central. A new version needs its new checksum.
 ARG OTEL_JAVA_AGENT_VERSION=2.34.0
 ARG OTEL_JAVA_AGENT_SHA256=da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d

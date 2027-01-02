@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: payments
+  main:
+    banner-mode: "off"
+    # There is no web server. The gRPC server's threads keep the process alive.
+    web-application-type: none
+    keep-alive: true
+  grpc:
+    server:
+      port: ${PAYMENTS_GRPC_PORT:9090}
+      keepalive:
+        connection:
+          # A connection is ended after this, so that clients spread over the instances again (architecture,
+          # section 7.3). Calls in flight finish first; one has a deadline of a few seconds.
+          max-age: ${PAYMENTS_GRPC_MAX_CONNECTION_AGE:5m}
+          grace-period: 30s
+      shutdown:
+        grace-period: 25s
+
+logging:
+  structured:
+    format:
+      console: ecs
