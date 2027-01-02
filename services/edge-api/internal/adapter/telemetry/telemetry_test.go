@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
@@ -61,5 +64,33 @@ func TestWithExportOffSpansStillHaveTraceIDs(t *testing.T) {
 
 	if !span.SpanContext().IsValid() {
 		t.Error("no trace id")
+	}
+}
+
+func TestTheShutdownsRunAtTheSameTimeAndTheirErrorsAreJoined(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var started sync.WaitGroup
+	started.Add(3)
+	all := make(chan struct{})
+	go func() { started.Wait(); close(all) }()
+	// Each one ends only when all have started.
+	shutdown := func(result error) func(context.Context) error {
+		return func(ctx context.Context) error {
+			started.Done()
+			select {
+			case <-all:
+				return result
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
+	first, second := errors.New("first"), errors.New("second")
+
+	err := together(ctx, shutdown(first), shutdown(nil), shutdown(second))
+
+	if !errors.Is(err, first) || !errors.Is(err, second) || errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
 	}
 }

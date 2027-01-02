@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
@@ -82,9 +83,20 @@ func Start(ctx context.Context, export bool, stdout slog.Handler) (*slog.Logger,
 	logger := slog.New(slog.NewMultiHandler(local, otelslog.NewHandler(serviceName,
 		otelslog.WithLoggerProvider(loggers))))
 	shutdown := func(ctx context.Context) error {
-		return errors.Join(tracers.Shutdown(ctx), meters.Shutdown(ctx), loggers.Shutdown(ctx))
+		return together(ctx, tracers.Shutdown, meters.Shutdown, loggers.Shutdown)
 	}
 	return logger, shutdown, nil
+}
+
+// together runs the shutdowns at the same time, so that one slow signal does not use up the time of the others.
+func together(ctx context.Context, shutdowns ...func(context.Context) error) error {
+	errs := make([]error, len(shutdowns))
+	var done sync.WaitGroup
+	for i, shutdown := range shutdowns {
+		done.Go(func() { errs[i] = shutdown(ctx) })
+	}
+	done.Wait()
+	return errors.Join(errs...)
 }
 
 // withTraceIDs adds the ids of the current span to a log line. edge-api does not group log attributes; in a group
