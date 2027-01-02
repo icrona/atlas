@@ -27,9 +27,7 @@ rows stay unpublished.
 
 - **Token check** (the token slice of milestone 2). There is none: every call is treated as `payments` with platform
   scope. Anyone who can reach the port can post. `LedgerGrpcService.caller()` is where the check will supply the caller.
-- **Trial-balance scheduler** and its gauge (the trial balance slice).
-- **Partition creation job** and the leader lock (the same slice). Only the months the migration made exist.
-- **Invariant checker** and **load tool** (their own slices).
+- **Load tool** (its own slice).
 - **Outbox relay** (milestone 3).
 
 ## How an entry is posted
@@ -42,14 +40,59 @@ rows stay unpublished.
   the locks are held.
 - A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
 
+## Scheduled jobs
+
+| Job | Does | Runs |
+|---|---|---|
+| Trial balance | Computes the [trial balance](../../docs/02-domain-model.md) and records the difference. A difference that is not zero is logged at `ERROR`. Nothing is repaired. | Every 60 seconds |
+| Journal partitions | Makes the partitions of the current month and the next two, where they are missing, through `ledger.create_month_partitions` | Every hour |
+
+Both run on the leader only ([architecture, section 7.2](../../docs/03-architecture.md#72-rules-for-more-than-one-instance)).
+
+- Each instance keeps one database session of `ledger_platform`, outside the pools, for its locks.
+- Each job has a session-level advisory lock. Its key is the pair `(0x41544C53, n)`: 1 for the trial balance, 2 for the
+  partitions. A pair cannot collide with the single keys that posting uses.
+- An instance that does not lead asks again every 5 seconds. One that takes the lead runs the job at once.
+- A stop, or the end of the session, frees the locks.
+- The jobs' work uses the pool of `ledger_platform`. A run that gets no connection within 250 ms is left out and
+  counted.
+- A run that fails is logged at `ERROR` and runs again at its next turn.
+- Readiness does not depend on the jobs or on the partitions.
+
+### Metrics
+
+Exported by the OpenTelemetry Java agent, so only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The names are as in
+Prometheus.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `atlas_trial_balance_difference_minor` | `currency` | Total debits minus total credits. The leader only. |
+| `atlas_trial_balance_last_success_timestamp_seconds` | | When this instance last computed it. It stays after the lead is lost, so take the `max`. |
+| `atlas_journal_partition_months_ahead` | | Months after the current one that have partitions. -1: the current month has none. The leader only. |
+| `atlas_leader_lock_changes_total` | `job` | Times this instance took or lost a lead |
+| `atlas_scheduled_job_skipped_runs_total` | `job` | Runs left out for lack of a connection |
+| `atlas_scheduled_job_failures_total` | `job` | Runs that failed |
+
+### Alerts
+
+No rules are wired: dashboards and alerts are milestone 5. The rules the
+[operations view](../../docs/05-operations-view.md#3-service-level-objectives) asks for are:
+
+| Alert | Expression |
+|---|---|
+| The books do not balance | `atlas_trial_balance_difference_minor != 0` |
+| No trial balance for 5 minutes | `time() - max(atlas_trial_balance_last_success_timestamp_seconds) > 300 or absent(atlas_trial_balance_last_success_timestamp_seconds)` |
+| The next month's partition is missing | `min(atlas_journal_partition_months_ahead) < 1` |
+
 ## Layout
 
 | Package under `dev.atlas.ledger` | Holds |
 |---|---|
 | `domain` | Accounts, journal entries, money, and the decision what to do with a request to post |
-| `application` | The use cases: open an account, post, the three queries, and readiness |
-| `application.port.out` | What the use cases need from outside: the units of work, the stores, the trace context and the schema version |
+| `application` | The use cases: open an account, post, the three queries, the partitions, leadership and readiness |
+| `application.port.out` | What the use cases need from outside: the units of work, the stores, the partitions, the leader locks, the trace context and the schema version |
 | `adapter.in.grpc`, `adapter.in.ops` | The gRPC methods, and the health endpoints |
+| `adapter.in.scheduler` | The scheduled jobs and their metrics |
 | `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
 | `adapter.out.telemetry` | The current span, through the OpenTelemetry API |
 | `adapter.contract` | An entry as the contracts write it, for answers and events |
@@ -103,8 +146,8 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `ledger_checker` | The invariant checker | Read |
 
 - No runtime role can update or delete a journal row, or change the schema.
-- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and a single connection of
-  `ledger_platform` for readiness.
+- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and one connection of
+  `ledger_platform` for readiness and one for the leader locks.
 - Every connection is read committed, which the locking relies on.
 - [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
   It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,
@@ -127,7 +170,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 - A UUID version 7 starts with its time in milliseconds, and PostgreSQL compares UUIDs byte by byte. A month is the
   range from the smallest UUID of its first millisecond to that of the next month.
 - The migration creates the current month and the next two with `ledger.create_month_partitions`. The function skips a
-  month that is there. Nothing calls it on a schedule yet.
+  month that is there. The [partition job](#scheduled-jobs) calls it.
 - An entry for a month with no partition is refused and writes nothing.
 
 - The migration step is the same program with the argument `migrate`. It applies the migrations and exits:
@@ -151,6 +194,9 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `LEDGER_DB_TENANT_POOL_SIZE` | Service, optional | Connections of `ledger_tenant`. Default 2 |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
 | `LEDGER_OPS_PORT` | Service, optional | Default 8081 |
+| `LEDGER_TRIAL_BALANCE_INTERVAL` | Service, optional | How often the trial balance runs. Default `60s` |
+| `LEDGER_PARTITION_INTERVAL` | Service, optional | How often the partitions are checked. Default `1h` |
+| `LEDGER_LEADER_RETRY_INTERVAL` | Service, optional | How often an instance asks for a lead. Default `5s` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Service in the image, optional | Where traces, metrics and logs go (OTLP over HTTP). Empty: no agent, nothing exported |
 
 With the endpoint set, the agent reads OpenTelemetry's other variables too, such as `OTEL_SERVICE_NAME` (`ledger` in
