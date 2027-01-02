@@ -133,6 +133,7 @@ jobs:
             services/edge-api/go.sum
             ops/invariant-checker/go.sum
             ops/loadgen/go.sum
+            sim/bank-sim/go.sum
       - name: Check formatting, lint and import boundaries
         run: make lint-go
       - name: Run the tests
