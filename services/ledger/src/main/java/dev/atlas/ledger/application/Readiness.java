@@ -1,5 +1,6 @@
 package dev.atlas.ledger.application;
 
+import dev.atlas.ledger.application.port.out.SchemaVersion;
 import java.lang.System.Logger.Level;
 import java.util.concurrent.atomic.AtomicBoolean;
 

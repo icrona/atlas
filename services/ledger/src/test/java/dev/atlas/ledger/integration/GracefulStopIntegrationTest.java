@@ -6,7 +6,7 @@ import static dev.atlas.ledger.integration.LedgerUnderTest.get;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
-import dev.atlas.ledger.application.AccountRepository;
+import dev.atlas.ledger.application.port.out.AccountRepository;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;

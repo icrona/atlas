@@ -2,6 +2,7 @@ package dev.atlas.ledger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atlas.ledger.application.port.out.SchemaVersion;
 import java.util.ArrayList;
 import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicInteger;

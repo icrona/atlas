@@ -4,7 +4,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 
-import dev.atlas.ledger.application.SchemaVersion;
+import dev.atlas.ledger.application.port.out.SchemaVersion;
 import java.util.OptionalInt;
 import org.jooq.DSLContext;
 
