@@ -4,8 +4,7 @@ Atlas is a wallet and payout platform for marketplaces, with a double-entry ledg
 system: it will move no real money and will talk to a simulated bank.
 
 **Status: design approved. Milestone 1, the walking skeleton, is built. No money moves yet.** A console page shows a
-balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database. One
-piece is left for the repository owner to build: the `X-Trace-Id` response header.
+balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database.
 
 **Where to go**
 
