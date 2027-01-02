@@ -1,0 +1,42 @@
+# Library and plugin versions for the Java services.
+# A library with no version here takes it from the Spring Boot BOM, which is the set Spring Boot tests together.
+[versions]
+spring-boot = "4.2.1"
+# The next three must match the BOM: they pin code generators that run outside it.
+protobuf = "4.36.2"
+grpc = "1.84.1"
+jooq = "3.21.10"
+protobuf-plugin = "0.10.1"
+archunit = "1.5.1"
+spotless = "8.12.0"
+palantir-java-format = "2.103.0"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-boot-starter-grpc-server = { module = "org.springframework.boot:spring-boot-starter-grpc-server" }
+
+grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
+grpc-stub = { module = "io.grpc:grpc-stub" }
+protobuf-java = { module = "com.google.protobuf:protobuf-java" }
+protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
+grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }
+
+jooq = { module = "org.jooq:jooq" }
+jooq-meta-extensions = { module = "org.jooq:jooq-meta-extensions", version.ref = "jooq" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+hikari = { module = "com.zaxxer:HikariCP" }
+postgresql = { module = "org.postgresql:postgresql" }
+
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+assertj = { module = "org.assertj:assertj-core" }
+archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }
+jooq-codegen = { id = "org.jooq.jooq-codegen-gradle", version.ref = "jooq" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

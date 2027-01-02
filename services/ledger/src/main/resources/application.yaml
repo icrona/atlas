@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: ledger
+  main:
+    banner-mode: "off"
+    # There is no web server. The gRPC server's threads keep the process alive.
+    web-application-type: none
+    keep-alive: true
+  grpc:
+    server:
+      port: ${LEDGER_GRPC_PORT:9090}
+      shutdown:
+        grace-period: 25s
+
+logging:
+  structured:
+    format:
+      console: ecs
