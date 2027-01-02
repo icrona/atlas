@@ -34,20 +34,11 @@ type Guards struct {
 // NewAPI returns the handler of the API port. The development routes exist only when devRoutes is true.
 func NewAPI(balances *app.Balances, devRoutes bool, guards Guards, logger *slog.Logger) http.Handler {
 	s := &server{balances: balances, logger: logger}
-	mux := http.NewServeMux()
 	// Every path nothing else claims, so that "no such route" is a problem body too.
 	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, api.ErrorCodeNOTFOUND, "There is nothing at this path.")
 	})
-	mux.Handle("/", notFound)
-	// No route of these areas is served yet. Their checks are already in front: an unsigned request learns nothing
-	// about which paths exist.
-	if guards.Marketplace != nil {
-		mux.Handle("/v1/", guards.Marketplace(notFound))
-	}
-	if guards.Bank != nil {
-		mux.Handle("/bank/v1/", guards.Bank(notFound))
-	}
+	mux := newRouter(guards, notFound)
 	if devRoutes {
 		api.HandlerWithOptions(s, api.StdHTTPServerOptions{
 			BaseRouter: mux,
@@ -58,12 +49,42 @@ func NewAPI(balances *app.Balances, devRoutes bool, guards Guards, logger *slog.
 	}
 	// A server span and the request metrics for every request on this port. The operations port has neither.
 	// The route middleware is what puts http.route on the span: only the mux knows which pattern matched.
-	return otelhttp.NewHandler(withTraceHeader(s.recover(otelhttp.RouteMiddleware(mux))), "edge-api",
+	return withoutQuery(otelhttp.NewHandler(withQuery(withTraceHeader(s.recover(otelhttp.RouteMiddleware(mux)))), "edge-api",
 		otelhttp.WithRouteTracking(),
 		// Every caller is outside: the trace starts here. A caller's traceparent is recorded as a link, never used as
 		// the parent, so a caller cannot choose Atlas's trace ids (ADR-0015).
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
-	)
+	))
+}
+
+type queryKey struct{}
+
+// withoutQuery keeps the query from the instrumentation, which would put it on the span as url.query. A query is the
+// caller's text, and traces hold ids only. withQuery gives it back. RequestURI, which is what is signed, is untouched.
+func withoutQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		url := *r.URL
+		url.RawQuery = ""
+		stripped := r.WithContext(context.WithValue(r.Context(), queryKey{}, r.URL.RawQuery))
+		stripped.URL = &url
+		next.ServeHTTP(w, stripped)
+	})
+}
+
+func withQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if query, ok := r.Context().Value(queryKey{}).(string); ok {
+			// On this request and not a copy: the instrumentation reads the pattern the mux sets on it.
+			url := *r.URL
+			url.RawQuery = query
+			r.URL = &url
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // GetDevAccountBalance serves GET /dev/v1/accounts/{accountId}/balance.

@@ -163,6 +163,16 @@ func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err err
 			writeProblem(w, r, http.StatusForbidden, api.ErrorCodeMARKETPLACESUSPENDED,
 				"The marketplace is suspended.")
 		}
+	case errors.Is(r.Context().Err(), context.Canceled):
+		// A caller who hung up is no failure of Atlas. Nobody receives the status; the metrics do.
+		logger.LogAttrs(r.Context(), slog.LevelDebug, "the caller went away", attrs...)
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	case errors.Is(r.Context().Err(), context.DeadlineExceeded):
+		level = slog.LevelWarn
+		answer = func() {
+			writeProblem(w, r, http.StatusGatewayTimeout, api.ErrorCodeDEADLINEEXCEEDED, "The request took too long.")
+		}
 	case errors.Is(err, app.ErrOverloaded):
 		level = slog.LevelWarn
 		answer = func() {
