@@ -63,8 +63,12 @@ test: test-java test-go test-web ## Run the unit and integration tests
 test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 	./gradlew test
 
+# The old report goes first, so that the summary is never of an earlier run. --rerun: a run is never taken from a cache.
+pit_report = services/ledger/build/reports/pitest
+
 mutation: ## Mutation test the ledger domain (needs JDK $(JDK_VERSION)); fails under 85 %
-	./gradlew :ledger:pitest
+	rm -rf $(pit_report)
+	./gradlew :ledger:pitest --rerun; status=$$?; python3 tools/mutation_summary.py $(pit_report)/mutations.xml && exit $$status
 
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...

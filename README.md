@@ -118,7 +118,8 @@ More: [the Terraform code](infra/terraform/README.md).
 
 The Java tests start containers with Testcontainers. With Colima, [two variables](services/ledger/README.md#build-and-test)
 say where Docker is. The pull-request workflow is [`.github/workflows/pr.yml`](.github/workflows/pr.yml); code scanning
-is [`codeql.yml`](.github/workflows/codeql.yml).
+is [`codeql.yml`](.github/workflows/codeql.yml). Mutation testing of the ledger's domain runs
+nightly and on demand in [`mutation.yml`](.github/workflows/mutation.yml).
 
 ## Pinned images
 
