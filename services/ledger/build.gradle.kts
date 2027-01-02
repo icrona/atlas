@@ -16,6 +16,7 @@ java {
 }
 
 dependencies {
+    implementation(project(":libs-java"))
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.spring.boot.starter.grpc.server)
     implementation(libs.grpc.protobuf)

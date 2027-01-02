@@ -2,9 +2,10 @@
 FROM eclipse-temurin:25.0.5.1_2-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 WORKDIR /src
 # The build files first, so that a change to the code does not download Gradle and the plugins again.
-COPY gradlew settings.gradle.kts gradle.properties versions.env ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties versions.env ./
 COPY gradle/ gradle/
 COPY services/ledger/build.gradle.kts services/ledger/
+COPY libs/java/build.gradle.kts libs/java/
 # The OpenTelemetry Java agent, from Maven Central. A new version needs its new checksum.
 ARG OTEL_JAVA_AGENT_VERSION=2.34.0
 ARG OTEL_JAVA_AGENT_SHA256=da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d
@@ -13,6 +14,7 @@ RUN echo "$OTEL_JAVA_AGENT_SHA256  /otel/opentelemetry-javaagent.jar" | sha256su
     && chmod 644 /otel/opentelemetry-javaagent.jar
 RUN ./gradlew --no-daemon --quiet help
 COPY contracts/proto/ contracts/proto/
+COPY libs/java/src/main/ libs/java/src/main/
 COPY services/ledger/src/main/ services/ledger/src/main/
 RUN ./gradlew --no-daemon :ledger:bootJar \
     && java -Djarmode=tools -jar services/ledger/build/libs/ledger.jar extract --destination /app

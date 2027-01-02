@@ -42,6 +42,12 @@ class ArchitectureRulesTest {
                 "PlatformUnitOfWork");
     }
 
+    // ADR-0023: only adapters and the wiring import a shared library.
+    @Test
+    void anApplicationClassThatImportsALibraryFailsTheRule() {
+        assertFails(ArchitectureRules.applicationUsesOnlyTheCore(WRONG), "WrongLibraryUser", "AdvisoryLocks");
+    }
+
     private static void assertFails(ArchRule rule, String wrongClass, String imported) {
         var classes = new ClassFileImporter().importPackages(WRONG);
 
