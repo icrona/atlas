@@ -76,11 +76,6 @@ final class JooqJournalStore implements JournalStore {
     }
 
     @Override
-    public boolean exists(EntryId id) {
-        return sql.fetchExists(JOURNAL_ENTRIES, JOURNAL_ENTRIES.ID.eq(id.value()));
-    }
-
-    @Override
     public Optional<RecordedEntry> findById(EntryId id) {
         return findAll(List.of(id.value())).stream().findFirst();
     }

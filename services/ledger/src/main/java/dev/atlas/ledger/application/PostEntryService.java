@@ -63,10 +63,7 @@ public final class PostEntryService implements PostEntry {
             return repeat(session, entry, early.get());
         }
         // Before any lock and before the decision, so that a wrong pointer never becomes a stored refusal.
-        if (entry.reversesEntryId().isPresent()
-                && !session.journal().exists(entry.reversesEntryId().get())) {
-            throw new RequestRefusedException(Reason.UNKNOWN_ENTRY, "The entry to reverse is unknown");
-        }
+        entry.reversesEntryId().ifPresent(id -> checkReversed(session, entry, id));
 
         var accounts = session.accounts().lock(entry.accountsInLockOrder());
         var bankNet = lockBankNet(session, entry, accounts);
@@ -91,6 +88,30 @@ public final class PostEntryService implements PostEntry {
             case Decision.ReplayRefusal replay -> throw new IllegalStateException("No answer was stored: " + replay);
             case Decision.Conflict conflict -> throw new IllegalStateException("No answer was stored: " + conflict);
         };
+    }
+
+    // The pointer is what ties a correction to the money it takes back. Without these three, a marketplace could undo
+    // another's pay-in out of its own seller's balance, or under another bank reference. Whether the entry was already
+    // reversed needs no check: the net of the bank reference covers that.
+    private static void checkReversed(LedgerSession session, JournalEntry entry, EntryId id) {
+        var reversed = session.journal()
+                .findById(id)
+                .orElseThrow(
+                        () -> new RequestRefusedException(Reason.UNKNOWN_ENTRY, "The entry to reverse is unknown"));
+        if (reversed.kind().classification() != EntryKind.Classification.RECORDING) {
+            throw invalid("Only a recording can be reversed");
+        }
+        if (!reversed.bankReference().equals(entry.bankReference())) {
+            throw invalid("The reversed entry has another bank reference");
+        }
+        // An unmatched credit has no marketplace and can be assigned to one later.
+        if (reversed.marketplaceId().isPresent() && !reversed.marketplaceId().equals(entry.marketplaceId())) {
+            throw invalid("The reversed entry belongs to another marketplace");
+        }
+    }
+
+    private static RequestRefusedException invalid(String detail) {
+        return new RequestRefusedException(Reason.VALIDATION_FAILED, detail);
     }
 
     // A repeat says "already done", so it first writes and commits: that commit waits for a standby, which by then

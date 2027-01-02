@@ -14,8 +14,6 @@ public interface JournalStore {
     /** {@code postingIds} has one id for each posting of the entry, in the same order. */
     void insert(RecordedEntry entry, List<UUID> postingIds, RequestHash hash, Optional<String> traceparent);
 
-    boolean exists(EntryId id);
-
     Optional<RecordedEntry> findById(EntryId id);
 
     /** At most {@code limit} entries with an id above {@code after}, in id order. */

@@ -1,6 +1,7 @@
 package dev.atlas.ledger.integration;
 
 import static dev.atlas.ledger.integration.PostingHarness.BANK;
+import static dev.atlas.ledger.integration.PostingHarness.SUSPENSE;
 import static dev.atlas.ledger.integration.PostingHarness.TRACEPARENT;
 import static dev.atlas.ledger.integration.PostingHarness.assertFails;
 import static dev.atlas.ledger.integration.PostingHarness.credit;
@@ -189,10 +190,11 @@ class PostingAcceptanceTest {
                 Status.Code.FAILED_PRECONDITION,
                 "NET_CHANGED");
         // And for a reference with nothing recorded: no row for it may stay.
-        assertFails(
-                () -> harness.post(reversal(shop, seller, 100, reference(), first.getId(), 100)),
-                Status.Code.FAILED_PRECONDITION,
-                "NET_CHANGED");
+        var writeOff = request("recon-writeoff", null, debit(SUSPENSE, 100), credit(BANK, 100))
+                .setBankReference(reference())
+                .setExpectedNetMinor(100)
+                .build();
+        assertFails(() -> harness.post(writeOff), Status.Code.FAILED_PRECONDITION, "NET_CHANGED");
         assertThat(harness.written()).isEqualTo(before);
     }
 
@@ -386,6 +388,71 @@ class PostingAcceptanceTest {
                         reversal(shop, seller, 100, reference, UUID.randomUUID().toString(), 100)),
                 Status.Code.NOT_FOUND,
                 "NOT_FOUND");
+        assertThat(harness.written()).isEqualTo(before);
+    }
+
+    @Test
+    void aReversalCannotUndoAnotherMarketplacesPayIn() {
+        var theirShop = UUID.randomUUID();
+        var theirs = harness.open(theirShop, "SELLER_PENDING");
+        var mine = harness.funded(shop, "SELLER_PENDING", 100);
+        var reference = reference();
+        var theirPayIn = harness.entry(payin(theirShop, theirs, 100, reference));
+        var before = harness.written();
+
+        assertRefusedReversal(reversal(shop, mine, 100, reference, theirPayIn.getId(), 100), before);
+        // Naming no marketplace does not get round it: then no seller account may be in the entry at all.
+        assertRefusedReversal(
+                request("payin-reverse", null, debit(SUSPENSE, 100), credit(BANK, 100))
+                        .setBankReference(reference)
+                        .setReversesEntryId(theirPayIn.getId())
+                        .setExpectedNetMinor(100)
+                        .build(),
+                before);
+        assertThat(harness.balance(mine)).isEqualTo(100);
+    }
+
+    @Test
+    void aReversalPointsAtARecording() {
+        var seller = harness.funded(shop, "SELLER_PENDING", 100);
+        var available = harness.open(shop, "SELLER_AVAILABLE");
+        var release = harness.entry(
+                request("release", shop, debit(seller, 1), credit(available, 1)).build());
+        var reference = reference();
+        harness.entry(payin(shop, seller, 100, reference));
+        var before = harness.written();
+
+        assertRefusedReversal(reversal(shop, seller, 100, reference, release.getId(), 100), before);
+    }
+
+    @Test
+    void aReversalHasTheBankReferenceOfTheEntryItReverses() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var one = harness.entry(payin(shop, seller, 100, reference()));
+        var other = reference();
+        harness.entry(payin(shop, seller, 100, other));
+        var before = harness.written();
+
+        assertRefusedReversal(reversal(shop, seller, 100, other, one.getId(), 100), before);
+    }
+
+    @Test
+    void aCreditThatCameUnmatchedCanBeReversedForTheMarketplaceItWentTo() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var reference = reference();
+        var unmatched = harness.entry(request("unmatched", null, debit(BANK, 100), credit(SUSPENSE, 100))
+                .setBankReference(reference)
+                .build());
+        harness.entry(request("suspense-assign", shop, debit(SUSPENSE, 100), credit(seller, 100))
+                .build());
+
+        harness.entry(reversal(shop, seller, 100, reference, unmatched.getId(), 100));
+
+        assertThat(harness.balance(seller)).isZero();
+    }
+
+    private static void assertRefusedReversal(PostEntryRequest request, List<Long> before) {
+        assertFails(() -> harness.post(request), Status.Code.INVALID_ARGUMENT, "VALIDATION_FAILED");
         assertThat(harness.written()).isEqualTo(before);
     }
 
