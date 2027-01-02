@@ -27,7 +27,6 @@ import dev.atlas.ledger.application.port.out.SchemaVersion;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.application.port.out.TraceContext;
 import java.security.SecureRandom;
-import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jooq.SQLDialect;
@@ -116,20 +115,14 @@ class LedgerConfig {
         return new TrialBalanceService(units);
     }
 
-    // Every instant the ledger puts on a row or into an id comes from here.
-    @Bean
-    Clock clock() {
-        return Clock.systemUTC();
-    }
-
     @Bean
     UuidV7 ids() {
         return new UuidV7(new SecureRandom());
     }
 
     @Bean
-    OpenAccount openAccount(PlatformUnitOfWork units, Clock clock, UuidV7 ids) {
-        return new OpenAccountService(units, clock, ids);
+    OpenAccount openAccount(PlatformUnitOfWork units, UuidV7 ids) {
+        return new OpenAccountService(units, ids);
     }
 
     @Bean
@@ -138,8 +131,8 @@ class LedgerConfig {
     }
 
     @Bean
-    PostEntry postEntry(PlatformUnitOfWork units, Clock clock, UuidV7 ids, TraceContext traces) {
-        return new PostEntryService(units, clock, ids, traces);
+    PostEntry postEntry(PlatformUnitOfWork units, UuidV7 ids, TraceContext traces) {
+        return new PostEntryService(units, ids, traces);
     }
 
     @Bean

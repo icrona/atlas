@@ -227,6 +227,23 @@ class PostingAcceptanceTest {
     }
 
     @Test
+    void entriesOfOneAccountHaveIncreasingIdsInCommitOrderWithinOneMillisecond() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        // Twenty readings of the clock, one microsecond apart: all in one millisecond.
+        harness.clock.crawlFrom(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 20; i++) {
+            ids.add(harness.entry(payin(shop, seller, 1, reference())).getId());
+        }
+
+        assertThat(ids)
+                .extracting(id -> id.substring(0, 13))
+                .containsOnly(ids.get(0).substring(0, 13));
+        assertThat(ids).isSorted().doesNotHaveDuplicates();
+    }
+
+    @Test
     void acceptance11_aRepeatInTheNextMonthReturnsTheSameEntry() {
         var seller = harness.open(shop, "SELLER_PENDING");
         var request = payin(shop, seller, 100, reference());

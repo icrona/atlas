@@ -8,6 +8,7 @@ import static dev.atlas.ledger.integration.PostingHarness.reference;
 import static dev.atlas.ledger.integration.PostingHarness.request;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.PostEntryRequest;
 import dev.atlas.contracts.ledger.v1.PostEntryResponse;
 import io.grpc.Status;
@@ -169,6 +170,44 @@ class PostingConcurrencyTest {
                     .hasSize(15);
             assertThat(harness.balance(BANK)).isEqualTo(bankBefore + 10);
         }
+    }
+
+    // A reader keeps the last id it saw and asks for what comes after it. An entry that committed with a lower id
+    // than one already seen would be lost to it for good.
+    @Test
+    void aReaderPagingByAccountWhileEntriesArePostedMissesNone() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var posted = new AtomicInteger();
+
+        var results = atOnce(9, worker -> () -> {
+            var seen = new ArrayList<String>();
+            if (worker > 0) {
+                for (int i = 0; i < 25; i++) {
+                    postUntilAnswered(payin(shop, seller, 1, reference()));
+                    posted.incrementAndGet();
+                }
+                return seen;
+            }
+            var cursor = "";
+            boolean last = false;
+            while (!last) {
+                // Read once more after the last writer has finished.
+                last = posted.get() == 200;
+                var page = harness.stub()
+                        .listEntries(ListEntriesRequest.newBuilder()
+                                .setAccountId(seller)
+                                .setLimit(200)
+                                .setCursor(cursor)
+                                .build());
+                for (var entry : page.getEntriesList()) {
+                    seen.add(entry.getId());
+                    cursor = entry.getId();
+                }
+            }
+            return seen;
+        });
+
+        assertThat(results.get(0)).hasSize(200).doesNotHaveDuplicates().isSorted();
     }
 
     /** As a caller does: a busy or unavailable ledger wrote nothing it did not store, so the same call is sent again. */

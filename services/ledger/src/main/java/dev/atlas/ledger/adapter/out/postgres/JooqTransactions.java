@@ -1,5 +1,7 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
+import static org.jooq.impl.DSL.field;
+
 import dev.atlas.ledger.application.KeyTakenException;
 import dev.atlas.ledger.application.LedgerBusyException;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
@@ -12,6 +14,8 @@ import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.Outbox;
 import java.sql.SQLException;
 import java.sql.SQLTransientException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -45,6 +49,15 @@ final class JooqTransactions {
         var bankMovements = new JooqBankMovementRepository(sql);
         var outbox = new JooqOutbox(sql);
         return new LedgerSession() {
+            @Override
+            public Instant now() {
+                // Not now(), which is the time the transaction began, before it queued for any lock.
+                return sql.select(field("clock_timestamp()", OffsetDateTime.class))
+                        .fetchSingle()
+                        .value1()
+                        .toInstant();
+            }
+
             @Override
             public AccountRepository accounts() {
                 return accounts;

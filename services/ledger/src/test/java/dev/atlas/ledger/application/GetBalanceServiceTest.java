@@ -21,6 +21,7 @@ import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
 import dev.atlas.ledger.domain.TrialBalance;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -85,6 +86,11 @@ class GetBalanceServiceTest {
     }
 
     private record SessionOf(AccountRepository accounts) implements LedgerSession {
+        @Override
+        public Instant now() {
+            throw new UnsupportedOperationException();
+        }
+
         @Override
         public AnswerStore answers() {
             throw new UnsupportedOperationException();

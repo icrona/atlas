@@ -667,6 +667,11 @@ This happens in `ledger`, and it is the only way a balance changes.
 6. Update the balances, insert the entry and its postings, insert the `entry_answers` row, insert the outbox row
    (`EntryPosted`), commit.
 
+**Ids and order.** The entry id (UUID version 7) and `created_at` come from the database's `clock_timestamp()`, read
+once the locks are held, so a reader that pages `ListEntries` by account misses no entry. An unfiltered listing is best
+effort. Two limits: a database clock that steps back, and a hot-account candidate that removes the row lock on
+`BANK_SAFEGUARDING`, each break that order.
+
 **The first answer for a key is its answer for ever: an entry, or a refusal for lack of money.** A payout that was
 declined stays declined under that payout id, even if money arrives later. The marketplace sends a new payout.
 

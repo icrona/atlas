@@ -28,11 +28,7 @@ import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -44,7 +40,7 @@ import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The ledger on its own database, called over gRPC as {@code payments} calls it. The clock can be moved, and the
+ * The ledger on its own database, called over gRPC as {@code payments} calls it. The database clock can be moved, and the
  * {@code traceparent} of a call becomes the current span, which is what the Java agent does in the image.
  */
 final class PostingHarness implements AutoCloseable {
@@ -55,15 +51,16 @@ final class PostingHarness implements AutoCloseable {
 
     final PostgreSQLContainer database;
     final ConfigurableApplicationContext ledger;
-    final MovableClock clock = new MovableClock();
+    final DatabaseClock clock = new DatabaseClock();
     private final ManagedChannel channel;
     private final LedgerServiceBlockingStub stub;
 
     private PostingHarness() {
         database = LedgerUnderTest.startDatabase();
         LedgerUnderTest.migrate(database);
+        // Before the service opens a connection, so that every session of the platform role has the search path.
+        clock.install();
         ApplicationContextInitializer<GenericApplicationContext> beans = context -> {
-            context.registerBean("testClock", Clock.class, () -> clock, bean -> bean.setPrimary(true));
             context.registerBean(TraceparentInterceptor.class);
         };
         ledger = LedgerUnderTest.serve(database, beans);
@@ -278,32 +275,50 @@ final class PostingHarness implements AutoCloseable {
         assertThat(trial.getDifference().getAmountMinor()).as("trial balance").isZero();
     }
 
-    /** The real time, moved by an offset that a test sets. */
-    static final class MovableClock extends Clock {
-
-        private volatile Duration offset = Duration.ZERO;
+    /**
+     * The database's clock as the service sees it. The service reads {@code clock_timestamp()}, and the platform role
+     * finds the test's function of that name first, so a test can move the clock or make it crawl.
+     */
+    final class DatabaseClock {
 
         void moveTo(Instant instant) {
-            offset = Duration.between(Instant.now(), instant);
+            asSuperuser("UPDATE public.test_clock SET ahead = '" + instant + "' - pg_catalog.clock_timestamp()");
+        }
+
+        /** From now on each reading is one microsecond after the one before, starting at {@code instant}. */
+        void crawlFrom(Instant instant) {
+            asSuperuser(
+                    "ALTER SEQUENCE public.test_tick RESTART",
+                    "UPDATE public.test_clock SET crawl_from = '" + instant + "'");
         }
 
         void reset() {
-            offset = Duration.ZERO;
+            asSuperuser("UPDATE public.test_clock SET ahead = '0', crawl_from = NULL");
         }
 
-        @Override
-        public Instant instant() {
-            return Instant.now().plus(offset);
+        private void install() {
+            asSuperuser(
+                    "CREATE TABLE public.test_clock (ahead interval NOT NULL, crawl_from timestamptz)",
+                    "INSERT INTO public.test_clock VALUES ('0', NULL)",
+                    "CREATE SEQUENCE public.test_tick",
+                    "CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$"
+                            + " SELECT CASE WHEN crawl_from IS NULL THEN pg_catalog.clock_timestamp() + ahead"
+                            + " ELSE crawl_from + nextval('public.test_tick') * interval '1 microsecond' END"
+                            + " FROM public.test_clock $$",
+                    "GRANT SELECT ON public.test_clock TO ledger_platform",
+                    "GRANT USAGE ON SEQUENCE public.test_tick TO ledger_platform",
+                    "ALTER ROLE ledger_platform IN DATABASE ledger SET search_path = public, pg_catalog");
         }
 
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            throw new UnsupportedOperationException();
+        private void asSuperuser(String... statements) {
+            try (var connection = connect(database.getUsername(), database.getPassword());
+                    var statement = connection.createStatement()) {
+                for (var sql : statements) {
+                    statement.execute(sql);
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 

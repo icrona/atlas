@@ -15,8 +15,6 @@ import dev.atlas.ledger.domain.JournalEntry;
 import dev.atlas.ledger.domain.PostingDecision;
 import dev.atlas.ledger.domain.RequestHash;
 import dev.atlas.ledger.domain.Stamp;
-import java.time.Clock;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,13 +26,11 @@ import java.util.Optional;
 public final class PostEntryService implements PostEntry {
 
     private final PlatformUnitOfWork units;
-    private final Clock clock;
     private final UuidV7 ids;
     private final TraceContext traces;
 
-    public PostEntryService(PlatformUnitOfWork units, Clock clock, UuidV7 ids, TraceContext traces) {
+    public PostEntryService(PlatformUnitOfWork units, UuidV7 ids, TraceContext traces) {
         this.units = units;
-        this.clock = clock;
         this.ids = ids;
         this.traces = traces;
     }
@@ -68,8 +64,9 @@ public final class PostEntryService implements PostEntry {
         var accounts = session.accounts().lock(entry.accountsInLockOrder());
         var bankNet = lockBankNet(session, entry, accounts);
 
-        // Read after the locks, so that the time of an entry is the time it was posted, not the time it queued.
-        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        // Read from the database after the locks are held. One clock for every instance, and on one account a later
+        // commit has a later id, so a reader who pages by account misses none.
+        var now = session.now();
         var stamp = new Stamp(new EntryId(ids.at(now)), ids.at(now), now);
         var decision = PostingDecision.decide(caller, entry, accounts, bankNet, stored, stamp);
         return switch (decision) {

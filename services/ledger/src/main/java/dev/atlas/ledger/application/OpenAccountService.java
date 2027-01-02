@@ -7,17 +7,14 @@ import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.Caller;
 import dev.atlas.ledger.domain.IdempotencyKey;
-import java.time.Clock;
 
 public final class OpenAccountService implements OpenAccount {
 
     private final PlatformUnitOfWork units;
-    private final Clock clock;
     private final UuidV7 ids;
 
-    public OpenAccountService(PlatformUnitOfWork units, Clock clock, UuidV7 ids) {
+    public OpenAccountService(PlatformUnitOfWork units, UuidV7 ids) {
         this.units = units;
-        this.clock = clock;
         this.ids = ids;
     }
 
@@ -49,7 +46,7 @@ public final class OpenAccountService implements OpenAccount {
             accounts.confirm(existing.get().id());
             return existing.get().id();
         }
-        var id = new AccountId(ids.at(clock.instant()));
+        var id = new AccountId(ids.at(session.now()));
         accounts.insert(id, key, opening);
         return id;
     }
