@@ -22,6 +22,17 @@ from [`ledger`](../ledger/README.md) over gRPC.
 | `ledger` did not answer in time | 504 | `DEADLINE_EXCEEDED` |
 | The caller hung up first | 499, for the metrics only | None |
 
+## The internal token
+
+Each call carries a new JWT, signed with EdDSA (Ed25519), that lives 60 seconds: `iss` `edge-api`, `aud` `ledger`,
+`sub` `dev-route`, `role` `ops_admin`, `scope` `platform`. There is no signed-in user yet. The role is the one the
+development routes require.
+
+- The standard library signs it. `edge-api` never reads a token, so a JWT library would add little.
+- The private key comes from the environment in this milestone. In production it would come from Secrets Manager. That
+  is not built.
+- The key in [`infra/compose/dev.env`](../../infra/compose/dev.env) is a public development value.
+
 ## Layout
 
 | Path | Holds |
@@ -44,6 +55,7 @@ copy of the module with the wrong imports in [`testdata/boundaries`](testdata/bo
 |---|---|---|
 | `ATLAS_PROFILE` | Required | `local`, `ci` or `kind` |
 | `EDGE_API_LEDGER_ADDR` | Required | `host:port` of the ledger's gRPC server, for example `ledger:9090` |
+| `EDGE_API_TOKEN_PRIVATE_KEY` | Required | Ed25519 private key that signs the token, base64 of the DER (PKCS#8) form |
 | `EDGE_API_HTTP_ADDR` | `:8080` | The API port |
 | `EDGE_API_OPS_ADDR` | `:8082` | The operations port |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | Where traces, metrics and logs go (OTLP over HTTP), for example `http://otel-collector:4318`. Empty: nothing is exported. Requests still get trace ids. |
@@ -61,7 +73,7 @@ A missing or wrong value stops the start and names the variable.
   - `GET /readyz` answers 200 unless the service is stopping. It does not depend on `ledger`.
 - On SIGTERM or SIGINT, `/readyz` fails and the API port closes to new connections. Requests in flight have 25 seconds
   to finish. Then the connection to `ledger` closes.
-- gRPC to `ledger` is plaintext inside the network. Internal tokens arrive in milestone 2.
+- gRPC to `ledger` is plaintext inside the network. Each call carries a signed token.
 - Logs are JSON on standard output. No request or response bodies.
 
 ## Telemetry

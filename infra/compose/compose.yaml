@@ -129,6 +129,7 @@ services:
     environment:
       ATLAS_PROFILE: ${ATLAS_PROFILE:?}
       EDGE_API_LEDGER_ADDR: ledger:9090
+      EDGE_API_TOKEN_PRIVATE_KEY: ${EDGE_API_TOKEN_PRIVATE_KEY:?}
       <<: *telemetry
       OTEL_SERVICE_NAME: edge-api
     ports:

@@ -2,6 +2,9 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -31,6 +34,8 @@ const (
 	HTTPAddrVar   = "EDGE_API_HTTP_ADDR"
 	OpsAddrVar    = "EDGE_API_OPS_ADDR"
 	LedgerAddrVar = "EDGE_API_LEDGER_ADDR"
+	// TokenKeyVar is the key that signs the internal token: Ed25519, base64 of the DER (PKCS#8) form.
+	TokenKeyVar = "EDGE_API_TOKEN_PRIVATE_KEY" //nolint:gosec // The name of the variable, not a key.
 	// OTLPEndpointVar is OpenTelemetry's own name. The exporters read it, and the other OTEL_* variables, themselves.
 	OTLPEndpointVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
 )
@@ -41,6 +46,7 @@ type Config struct {
 	HTTPAddr   string
 	OpsAddr    string
 	LedgerAddr string
+	TokenKey   ed25519.PrivateKey
 	// OTLPEndpoint is where telemetry goes. Empty means that nothing is exported.
 	OTLPEndpoint string
 }
@@ -77,6 +83,13 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s is %q: it must be host:port", LedgerAddrVar, c.LedgerAddr))
 	}
 
+	if key, err := privateKey(getenv(TokenKeyVar)); err != nil {
+		// The value is never part of the message: it is a key.
+		problems = append(problems, fmt.Errorf("%s %w", TokenKeyVar, err))
+	} else {
+		c.TokenKey = key
+	}
+
 	if c.OTLPEndpoint != "" {
 		u, err := url.Parse(c.OTLPEndpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -91,6 +104,22 @@ func Load(getenv func(string) string) (Config, error) {
 // OpsAddr is the address of the operations port. The health check needs it without the rest of the configuration.
 func OpsAddr(getenv func(string) string) string {
 	return orDefault(getenv(OpsAddrVar), ":8082")
+}
+
+// privateKey reads an Ed25519 private key.
+func privateKey(value string) (ed25519.PrivateKey, error) {
+	if value == "" {
+		return nil, errors.New("is required: an Ed25519 private key in base64 DER")
+	}
+	der, err := base64.StdEncoding.DecodeString(value)
+	if err == nil {
+		var parsed any
+		parsed, err = x509.ParsePKCS8PrivateKey(der)
+		if key, ok := parsed.(ed25519.PrivateKey); err == nil && ok {
+			return key, nil
+		}
+	}
+	return nil, errors.New("is not an Ed25519 private key in base64 DER")
 }
 
 // port checks a [host]:port address and returns its host.

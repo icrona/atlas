@@ -1,6 +1,10 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -9,13 +13,28 @@ func env(values map[string]string) func(string) string {
 	return func(name string) string { return values[name] }
 }
 
-func TestLoadUsesTheDefaults(t *testing.T) {
-	c, err := Load(env(map[string]string{ProfileVar: "local", LedgerAddrVar: "ledger:9090"}))
+// newKey returns a key and the way it is written in the environment.
+func newKey(t *testing.T) (ed25519.PrivateKey, string) {
+	t.Helper()
+	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Config{Profile: Local, HTTPAddr: ":8080", OpsAddr: ":8082", LedgerAddr: "ledger:9090"}
-	if c != want {
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key, base64.StdEncoding.EncodeToString(der)
+}
+
+func TestLoadUsesTheDefaults(t *testing.T) {
+	key, written := newKey(t)
+	c, err := Load(env(map[string]string{ProfileVar: "local", LedgerAddrVar: "ledger:9090", TokenKeyVar: written}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{Profile: Local, HTTPAddr: ":8080", OpsAddr: ":8082", LedgerAddr: "ledger:9090", TokenKey: key}
+	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got %+v, want %+v", c, want)
 	}
 }
@@ -25,7 +44,9 @@ func TestLoadNamesWhatIsWrong(t *testing.T) {
 		env  map[string]string
 		want []string
 	}{
-		"nothing set":     {nil, []string{ProfileVar, LedgerAddrVar}},
+		"nothing set": {nil, []string{ProfileVar, LedgerAddrVar, TokenKeyVar}},
+		//nolint:gosec // Not a key: the point of the case.
+		"not a key":       {map[string]string{TokenKeyVar: "bm90IGEga2V5"}, []string{TokenKeyVar}},
 		"unknown profile": {map[string]string{ProfileVar: "prod", LedgerAddrVar: "ledger:9090"}, []string{ProfileVar}},
 		"bad addresses": {
 			map[string]string{ProfileVar: "ci", LedgerAddrVar: ":9090", HTTPAddrVar: "8080", OpsAddrVar: ":http"},
@@ -56,7 +77,8 @@ func TestOnlyLocalAndCIHaveDevRoutes(t *testing.T) {
 }
 
 func TestTelemetryExportNeedsAnEndpoint(t *testing.T) {
-	values := map[string]string{ProfileVar: "local", LedgerAddrVar: "ledger:9090"}
+	_, written := newKey(t)
+	values := map[string]string{ProfileVar: "local", LedgerAddrVar: "ledger:9090", TokenKeyVar: written}
 	if c, err := Load(env(values)); err != nil || c.OTLPEndpoint != "" {
 		t.Errorf("unset: %q, %v", c.OTLPEndpoint, err)
 	}
