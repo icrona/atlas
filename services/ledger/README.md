@@ -9,6 +9,8 @@ The only service that records money. In milestone 1 it does not record any yet. 
 The first migration creates the `accounts` table and three platform accounts, each with a balance of zero. Later ones
 create the journal, the stored answers, the bank movements and the outbox, with their privileges. Nothing writes to
 them yet. The other methods of the contract answer `UNIMPLEMENTED`.
+Not built yet: a statement timeout while posting must answer `ABORTED`. Today a cancelled statement answers
+`UNAVAILABLE`.
 
 ## Layout
 
