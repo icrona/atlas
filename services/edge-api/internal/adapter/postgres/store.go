@@ -28,6 +28,9 @@ const (
 // Store reads and writes the edge database with the service's role.
 type Store struct {
 	pool *pgxpool.Pool
+	// probe is the one connection of readiness, so that a busy instance is still seen as ready and the pool is never
+	// asked for more than its slots.
+	probe *pgxpool.Pool
 	// slots has one place for each connection of the pool. The pool's own wait also covers opening a connection.
 	slots chan struct{}
 }
@@ -44,20 +47,30 @@ func Open(ctx context.Context, databaseURL, user, password string, poolSize int)
 	config.ConnConfig.ConnectTimeout = connectTimeout
 	config.ConnConfig.RuntimeParams["application_name"] = "edge-api"
 	config.MaxConns = int32(poolSize) //nolint:gosec // The configuration bounds it.
+	probeConfig := config.Copy()
+	probeConfig.MaxConns = 1
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("database pool: %w", err)
 	}
-	return &Store{pool: pool, slots: make(chan struct{}, poolSize)}, nil
+	probe, err := pgxpool.NewWithConfig(ctx, probeConfig)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("database pool of readiness: %w", err)
+	}
+	return &Store{pool: pool, probe: probe, slots: make(chan struct{}, poolSize)}, nil
 }
 
 // Close ends the connections.
-func (s *Store) Close() { s.pool.Close() }
+func (s *Store) Close() {
+	s.pool.Close()
+	s.probe.Close()
+}
 
 // Ready says whether the database is reachable and its schema is at least the one this image needs.
 func (s *Store) Ready(ctx context.Context) error {
 	var version int64
-	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied").
+	err := s.probe.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied").
 		Scan(&version)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
@@ -92,15 +105,20 @@ func (s *Store) FindKey(ctx context.Context, keyID string) (app.KeyRecord, error
 	return record, err
 }
 
-// TouchKey writes that a key was used now, by the database's clock.
+// TouchKey writes that a key was used now, by the database's clock. It is not worth a wait: with every connection
+// taken it writes nothing, and a later request does.
 func (s *Store) TouchKey(ctx context.Context, marketplaceID, keyID string) error {
 	id, err := uuid.Parse(marketplaceID)
 	if err != nil {
 		return fmt.Errorf("marketplace id: %w", err)
 	}
-	return s.withConnection(ctx, func(conn *pgxpool.Conn) error {
-		return db.New(conn).TouchKey(ctx, db.TouchKeyParams{MarketplaceID: id, KeyID: keyID})
-	})
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	default:
+		return nil
+	}
+	return translate(db.New(s.pool).TouchKey(ctx, db.TouchKeyParams{MarketplaceID: id, KeyID: keyID}))
 }
 
 // InKeyTransaction runs work in one transaction, and commits it when work returns nil.
@@ -205,8 +223,9 @@ func translate(err error) error {
 	case errors.As(err, &connect), pgconn.SafeToRetry(err), pgconn.Timeout(err):
 		return fmt.Errorf("%w: database: %w", app.ErrUnavailable, err)
 	case errors.As(err, &server):
-		// Class 08 is a connection problem and 57 an operator's stop.
-		if len(server.Code) >= 2 && (server.Code[:2] == "08" || server.Code[:2] == "57") {
+		// Class 08 is a connection problem and 57 an operator's stop. 55P03 is a row that another transaction held
+		// past lock_timeout: a later try may get it.
+		if len(server.Code) >= 2 && (server.Code[:2] == "08" || server.Code[:2] == "57" || server.Code == "55P03") {
 			return fmt.Errorf("%w: database: %w", app.ErrUnavailable, err)
 		}
 		return err

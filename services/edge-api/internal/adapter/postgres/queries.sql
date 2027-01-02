@@ -7,8 +7,10 @@ FROM api_keys k
 JOIN marketplaces m ON m.id = k.marketplace_id
 WHERE k.key_id = $1;
 
+-- At most once a minute, so that a busy key does not write its row on every request, from any instance.
 -- name: TouchKey :exec
-UPDATE api_keys SET last_used_at = now() WHERE marketplace_id = $1 AND key_id = $2;
+UPDATE api_keys SET last_used_at = now()
+WHERE marketplace_id = $1 AND key_id = $2 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
 
 -- name: LockMarketplace :one
 SELECT state FROM marketplaces WHERE id = $1 FOR UPDATE;

@@ -529,6 +529,23 @@ func TestSlice8ReadinessAsksForTheSchemaAndTheRolesMayDoNoMore(t *testing.T) {
 
 	app := connect(t, dsn("edge_app", appPassword, s.db.name))
 	checker := connect(t, dsn("edge_checker", checkerPassword, s.db.name))
+	seeded := database{name: s.db.name, admin: s.db.admin}
+	seeded.marketplace(t, marketA, "ACTIVE")
+	seeded.marketplace(t, marketB, "ACTIVE")
+	key := s.newKey(t, marketA, "k-1")
+	// Whose key it is cannot be rewritten: it would then sign for the other marketplace.
+	for _, statement := range []string{
+		"UPDATE api_keys SET marketplace_id = '" + marketB + "'", "UPDATE api_keys SET secret_encrypted = '\\x00'",
+		"UPDATE api_keys SET key_id = 'x'", "UPDATE sellers SET marketplace_id = '" + marketB + "'",
+		"UPDATE marketplaces SET id = gen_random_uuid()",
+	} {
+		if _, err := app.Exec(context.Background(), statement); err == nil {
+			t.Errorf("the service may run %s", statement)
+		}
+	}
+	exec(t, app, "UPDATE api_keys SET state = 'REVOKED', revoked_at = now(), confirmed_at = now() WHERE key_id = $1",
+		key.ID)
+	exec(t, app, "SELECT state FROM marketplaces WHERE id = $1 FOR UPDATE", marketA)
 	for _, refused := range []struct {
 		name, statement string
 		do              func(string) error
@@ -594,5 +611,152 @@ func TestSlice8AStoreWithEveryConnectionTakenTurnsTheCallAway(t *testing.T) {
 	}
 	if _, err := store.FindKey(context.Background(), domain.NewKeyID()); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("with the pool free: %v", err)
+	}
+}
+
+// rawStatus sends a request with no redirect followed, so that what the server answered is seen.
+func (c call) rawStatus(t *testing.T, base string, body io.Reader) int {
+	t.Helper()
+	request, err := http.NewRequestWithContext(context.Background(), c.method, base+c.path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header = c.header.Clone()
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	return response.StatusCode
+}
+
+// The target is signed as sent. Another spelling of the same resource is another string.
+func TestSlice8_22_AnotherSpellingOfThePathOrQueryIsRefused(t *testing.T) {
+	s := startSigned(t, true)
+	s.db.marketplace(t, marketA, "ACTIVE")
+	key := s.newKey(t, marketA, "k-1")
+	for signed, sent := range map[string][]string{
+		"/v1/payments?a=1&b=2": {"/v1/payments?b=2&a=1", "/v1/payments?a=1&b=2&"},
+		"/v1/payments?q=a+b":   {"/v1/payments?q=a%20b"},
+		"/v1/payments?q=a%20b": {"/v1/payments?q=a+b"},
+		"/v1/sellers":          {"/v1/sellers?", "/v1/sellers/", "/v1//sellers", "/v1/./sellers", "//v1/sellers"},
+		"/v1/sellers/a%2Fb":    {"/v1/sellers/a/b", "/v1/sellers/a%2fb"},
+	} {
+		good := signedCall(key, "GET", signed, "", "", time.Now())
+		if got := good.rawStatus(t, s.api, nil); got != http.StatusNotFound {
+			t.Errorf("%s as signed: %d", signed, got)
+		}
+		for _, path := range sent {
+			other := good
+			other.path = path
+			// A path the server cleans is answered with a redirect, which runs nothing. The signature does not fit the
+			// new path either.
+			if got := other.rawStatus(t, s.api, nil); got != http.StatusUnauthorized && (got < 300 || got > 399) {
+				t.Errorf("signed %s, sent %s: %d", signed, path, got)
+			}
+		}
+	}
+}
+
+func TestSlice8AChunkedBodyAHeadAndARepeatedMessageId(t *testing.T) {
+	s := startSigned(t, true)
+	s.db.marketplace(t, marketA, "ACTIVE")
+	key := s.newKey(t, marketA, "k-1")
+
+	// A reader of unknown length is sent in chunks, with no Content-Length to check first.
+	chunked := func(body string) int {
+		c := signedCall(key, "POST", "/v1/payments", "order-1", body, time.Now())
+		return c.rawStatus(t, s.api, io.MultiReader(strings.NewReader(body)))
+	}
+	if got := chunked(`{"a":1}`); got != http.StatusNotFound {
+		t.Errorf("a chunked body: %d", got)
+	}
+	if got := chunked(strings.Repeat("a", 64<<10+1)); got != http.StatusRequestEntityTooLarge {
+		t.Errorf("a chunked body over 64 KB: %d", got)
+	}
+	head := signedCall(key, "HEAD", "/v1/sellers", "", "", time.Now())
+	if got := head.rawStatus(t, s.api, nil); got != http.StatusNotFound {
+		t.Errorf("a signed HEAD: %d", got)
+	}
+	head.header.Del("Atlas-Signature")
+	if got := head.rawStatus(t, s.api, nil); got != http.StatusUnauthorized {
+		t.Errorf("an unsigned HEAD: %d", got)
+	}
+
+	const path = "/bank/v1/credit-notifications"
+	header := http.Header{}
+	header.Add("Bank-Message-Id", "msg-1")
+	header.Add("Bank-Message-Id", "msg-1")
+	header.Set("Atlas-Signature", domain.Sign([]byte(bankSecret), time.Now(),
+		domain.SignedMessage{Method: "POST", PathWithQuery: path, Slot: "msg-1", Body: []byte("{}")}))
+	if got := (call{method: "POST", path: path, body: "{}", header: header}).send(t, s.api); got.code != "VALIDATION_FAILED" {
+		t.Errorf("two message ids: %+v", got)
+	}
+}
+
+// The probe has its own connection, a held row makes "unavailable", and last_used_at is written once a minute.
+func TestSlice8TheStoreUnderALockAndWithEveryConnectionTaken(t *testing.T) {
+	db := newDatabase(t, true)
+	db.marketplace(t, marketA, "ACTIVE")
+	ctx := context.Background()
+	store, err := postgres.Open(ctx, dsn("", "", db.name), "edge_app", appPassword, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		done <- store.InKeyTransaction(ctx, func(app.KeyTransaction) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := store.Ready(probe); err != nil {
+		t.Errorf("not ready with the pool taken: %v", err)
+	}
+	start := time.Now()
+	if err := store.TouchKey(ctx, marketA, "k"); err != nil || time.Since(start) > 200*time.Millisecond {
+		t.Errorf("a touch with the pool taken: %v after %s", err, time.Since(start))
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	exec(t, db.admin, `INSERT INTO api_keys (key_id, marketplace_id, idempotency_key, request_hash, name,
+		secret_encrypted, state, created_by, last_used_at)
+		VALUES ('k', $1, 'i', '\x01', 'n', '\x01', 'ACTIVE', 'o', now() - interval '30 seconds')`, marketA)
+	age := func() float64 {
+		return query[float64](t, db.admin, "SELECT extract(epoch FROM now() - last_used_at)::float8 FROM api_keys")
+	}
+	if err := store.TouchKey(ctx, marketA, "k"); err != nil || age() < 30 {
+		t.Errorf("written again within a minute: %v, %v seconds old", err, age())
+	}
+	exec(t, db.admin, "UPDATE api_keys SET last_used_at = now() - interval '2 minutes'")
+	if err := store.TouchKey(ctx, marketA, "k"); err != nil || age() > 30 {
+		t.Errorf("not written after a minute: %v, %v seconds old", err, age())
+	}
+
+	// Another transaction holds the marketplace's row past lock_timeout.
+	locked, err := db.admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = locked.Rollback(ctx) }()
+	if _, err := locked.Exec(ctx, "SELECT 1 FROM marketplaces FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	err = store.InKeyTransaction(ctx, func(tx app.KeyTransaction) error {
+		_, err := tx.LockMarketplace(ctx, marketA)
+		return err
+	})
+	if !errors.Is(err, app.ErrUnavailable) {
+		t.Errorf("a lock timeout: %v", err)
 	}
 }

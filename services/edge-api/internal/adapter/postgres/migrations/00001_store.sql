@@ -81,7 +81,13 @@ CREATE TABLE inbox (
     received_at timestamptz NOT NULL DEFAULT now()
 );
 
-GRANT SELECT, INSERT, UPDATE ON marketplaces, sellers, api_keys, attention_items, command_log TO edge_app;
+GRANT SELECT, INSERT ON marketplaces, sellers, api_keys, attention_items, command_log TO edge_app;
+-- Only what changes in the life of a row. Whose row it is never does: a key moved to another marketplace would sign
+-- for that one.
+GRANT UPDATE (state, confirmed_at) ON marketplaces, sellers TO edge_app;
+GRANT UPDATE (state, last_used_at, revoked_at, confirmed_at) ON api_keys TO edge_app;
+GRANT UPDATE (state, opened_at, closed_at, closed_by, applied_version, reason, trace_id) ON attention_items TO edge_app;
+GRANT UPDATE (confirmed_at) ON command_log TO edge_app;
 GRANT SELECT, INSERT ON inbox TO edge_app;
 -- Readiness reads the schema version.
 GRANT SELECT ON goose_db_version TO edge_app;

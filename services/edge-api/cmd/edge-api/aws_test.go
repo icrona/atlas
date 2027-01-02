@@ -32,6 +32,7 @@ func flip(b []byte) []byte {
 func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CiphertextBlob []byte
+		KeyId          string //nolint:revive // The name on the wire.
 		SecretId       string //nolint:revive // The name on the wire.
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
@@ -56,6 +57,9 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(map[string]any{"Name": in.SecretId, "SecretString": value})
 	case f.kmsDown.Load():
 		fail(http.StatusBadRequest, "DisabledException")
+	// Only the configured key answers, for both calls.
+	case in.KeyId != "alias/atlas-api-secrets":
+		fail(http.StatusBadRequest, "NotFoundException")
 	case target == "TrentService.GenerateDataKey":
 		key := make([]byte, 32)
 		_, _ = rand.Read(key)
