@@ -11,6 +11,8 @@ make invariants              # against the running Compose stack
 make invariants ARGS=--json
 ```
 
+The CI job `smoke` runs it last, after a short load with 32 clients, so that it reads real entries.
+
 Outside Compose, set `INVARIANT_CHECKER_DB_URL` and run `go run ./cmd/invariant-checker` in this folder.
 
 | Flag | Does |

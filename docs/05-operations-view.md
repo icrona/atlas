@@ -238,7 +238,7 @@ SBOM means software bill of materials: the list of what is inside an image.
 | | Web build and tests | No |
 | | Contract lint and breaking-change check | No |
 | | Terraform format, validate and policy scan | No |
-| | End-to-end smoke on Docker Compose. From milestone 3, two instances of every Atlas service | From milestone 3, when a service first needs LocalStack |
+| | End-to-end smoke on Docker Compose. It ends with a 20 s load at 32 clients, then the [invariant checker](adr/0017-testing-strategy-and-the-invariant-checker.md). From milestone 3, two instances of every Atlas service | From milestone 3, when a service first needs LocalStack |
 | | Code scanning and dependency review | No |
 | Merge to `main` | Build images and push them to the registry, tagged with the commit | No |
 | Nightly | Full end-to-end suite. In a separate job: Terraform apply against LocalStack, Helm deploy of the [reference topology](#8-reference-topology-on-kubernetes) to kind, a smoke version of the drills. Short load test and [invariant checker](adr/0017-testing-strategy-and-the-invariant-checker.md) | Yes |
