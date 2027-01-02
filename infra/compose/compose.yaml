@@ -98,6 +98,8 @@ services:
       LEDGER_DB_URL: *ledger-db-url
       LEDGER_DB_USER: ledger_platform
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+      LEDGER_DB_TENANT_USER: ledger_tenant
+      LEDGER_DB_TENANT_PASSWORD: ${LEDGER_DB_TENANT_PASSWORD:?}
       <<: *telemetry
       OTEL_SERVICE_NAME: ledger
     tmpfs:

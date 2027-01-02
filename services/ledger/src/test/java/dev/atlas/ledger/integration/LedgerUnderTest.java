@@ -78,6 +78,8 @@ final class LedgerUnderTest {
                 "--LEDGER_DB_URL=" + url(database),
                 "--LEDGER_DB_USER=" + PLATFORM,
                 "--LEDGER_DB_PASSWORD=" + PLATFORM_PASSWORD,
+                "--LEDGER_DB_TENANT_USER=" + TENANT,
+                "--LEDGER_DB_TENANT_PASSWORD=" + TENANT_PASSWORD,
                 "--LEDGER_GRPC_PORT=0",
                 "--LEDGER_OPS_PORT=0"));
         return new SpringApplicationBuilder(LedgerApplication.class)

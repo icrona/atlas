@@ -25,7 +25,30 @@ final class ArchitectureRules {
                 outboundAdaptersStayOutOfInboundOnes(root),
                 nothingButConfigUsesConfig(root),
                 noFloatingPointFields(root),
-                noFloatingPointResults(root));
+                noFloatingPointResults(root),
+                platformUnitOfWorkOnlyInNamedUseCases(root));
+    }
+
+    // The use cases that may see every marketplace (architecture, section 4.6): posting, opening an account, the trial
+    // balance, the schedulers, and queries under a platform token. Add a class here when it is written.
+    private static final List<String> PLATFORM_USE_CASES = List.of("application.GetBalanceService");
+
+    // Beside the named use cases, only the wiring and the adapter that implements the port may know it.
+    static ArchRule platformUnitOfWorkOnlyInNamedUseCases(String root) {
+        var named = PLATFORM_USE_CASES.stream().map(name -> root + "." + name).toList();
+        // A lambda or an inner class inside a named use case is part of it.
+        var namedUseCase = DescribedPredicate.<JavaClass>describe(
+                "a named platform use case",
+                type -> named.stream()
+                        .anyMatch(name ->
+                                type.getName().equals(name) || type.getName().startsWith(name + "$")));
+        return noClasses()
+                .that()
+                .resideOutsideOfPackages(root + ".config..", root + ".adapter.out..")
+                .and(DescribedPredicate.not(namedUseCase))
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName(root + ".application.port.out.PlatformUnitOfWork");
     }
 
     private static ArchRule everyClassIsInALayer(String root) {
