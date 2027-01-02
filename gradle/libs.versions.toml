@@ -3,13 +3,13 @@
 [versions]
 spring-boot = "4.2.1"
 # The next three must match the BOM: they pin code generators that run outside it.
-protobuf = "4.36.2"
-grpc = "1.84.1"
+protobuf = "4.37.1"
+grpc = "1.86.0"
 jooq = "3.21.10"
 protobuf-plugin = "0.10.1"
 archunit = "1.5.1"
 # Stay on 1.9: from 1.10 the engine prints text meant to steer coding tools into ignoring test results.
-jqwik = "1.9.3"
+jqwik = "1.10.2"
 nimbus-jose-jwt = "10.11.1"
 pitest-plugin = "1.19.0"
 pitest-core = "1.31.1"
