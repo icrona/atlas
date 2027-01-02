@@ -1,0 +1,8 @@
+2027-01-02 15:11:00.939 UTC [546] ERROR:  deadlock detected
+2027-01-02 15:11:00.939 UTC [546] DETAIL:  Process 546 waits for ShareLock on transaction 6425; blocked by process 554.
+	Process 554 waits for ShareLock on transaction 6424; blocked by process 546.
+	Process 546: select "locked".*, clock_timestamp() from (select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts"."balance_minor", "ledger"."accounts"."currency", "ledger"."accounts"."last_entry_id" from "ledger"."accounts" where "ledger"."accounts"."id" in (cast($1 as uuid), cast($2 as uuid)) order by "ledger"."accounts"."id" desc for update) as "locked"
+	Process 554: select "locked".*, clock_timestamp() from (select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts"."balance_minor", "ledger"."accounts"."currency", "ledger"."accounts"."last_entry_id" from "ledger"."accounts" where "ledger"."accounts"."id" in (cast($1 as uuid), cast($2 as uuid)) order by "ledger"."accounts"."id" asc for update) as "locked"
+2027-01-02 15:11:00.939 UTC [546] HINT:  See server log for query details.
+2027-01-02 15:11:00.939 UTC [546] CONTEXT:  while locking updated version (0,72) of tuple in relation "accounts"
+2027-01-02 15:11:00.939 UTC [546] STATEMENT:  select "locked".*, clock_timestamp() from (select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts"."balance_minor", "ledger"."accounts"."currency", "ledger"."accounts"."last_entry_id" from "ledger"."accounts" where "ledger"."accounts"."id" in (cast($1 as uuid), cast($2 as uuid)) order by "ledger"."accounts"."id" desc for update) as "locked"

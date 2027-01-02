@@ -1,6 +1,8 @@
 # Architecture
 
-> Status: design. Nothing described here is built yet.
+> Status: design. As of milestone 2, these pieces are built: `ledger` with its database roles and tenant isolation,
+> `edge-api` with one development route, a one-page console, the Compose stack and the telemetry containers. The other
+> services, Kafka, Keycloak, the reverse proxy and several instances of a service are not built yet.
 
 What are the pieces of Atlas, why does each exist, who calls whom and how, and what does a core service look like
 inside? The words used here are defined in [the domain model](02-domain-model.md).

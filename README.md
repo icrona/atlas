@@ -3,8 +3,20 @@
 Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core. It is a demonstration
 system: it will move no real money and will talk to a simulated bank.
 
-**Status: design approved. Milestone 1, the walking skeleton, is built. No money moves yet.** A console page shows a
-balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database.
+**Status: design approved. Milestones 1 (walking skeleton) and 2 (ledger core) are built.** The ledger posts journal
+entries. Nothing in Atlas posts to it yet: `payments` arrives in milestone 3, so the only callers are the tests and the
+load tool.
+
+What works today:
+
+- A console page shows a balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both
+  and the database.
+- The [ledger](services/ledger/README.md) opens accounts and posts entries: exactly once for a key, no overdraft, row
+  locks in one order. It checks an internal token on every call.
+- Scheduled jobs compute the trial balance and make the journal's monthly partitions.
+- An [invariant checker](ops/invariant-checker/README.md) recomputes the ledger's promises from its rows.
+- A [load tool](ops/loadgen/README.md) posts entries and measures them.
+- [Mutation testing](services/ledger/README.md#mutation-testing) of the ledger's domain.
 
 **Where to go**
 
@@ -12,11 +24,12 @@ balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trac
 |---|---|
 | To judge the design in five minutes | The four links below |
 | To run it | [Prerequisites](#prerequisites), then [Run it](#run-it) |
-| To see what milestone 1 proves, and what it does not | [The results](docs/handover/M1-results.md) of [the brief](docs/handover/M1.md) |
+| To see what is proven, and what is not | The results of [milestone 2](docs/handover/M2-results.md) and [milestone 1](docs/handover/M1-results.md) |
+| To see it measured and broken | [The hot account](docs/deep-dives/hot-accounts.md) and [the deadlock game day](docs/postmortems/2027-01-02-reversed-lock-order.md) |
 | The whole design | [`docs/README.md`](docs/README.md) |
 | To integrate a marketplace with it (designed, not built) | [The integration guide](docs/integration-guide.md) |
 
-**Four things to read** (the design; most of it is not built yet)
+**Four things to read** (the design; only the ledger's part of it is built)
 
 1. Exactly once with a bank that times out: [how one instruction takes effect once](docs/04-system-design.md#2-exactly-once)
    and [a payout with an unknown outcome](docs/04-system-design.md#s6-payout-with-an-unknown-outcome).
@@ -90,8 +103,13 @@ make smoke        # check the running stack; stops and restarts the ledger and P
 make trace-check  # check that one request is one trace
 (cd e2e && npm ci && npx playwright install chromium)   # once: downloads the browser
 make e2e          # open the console in a browser and check the balance
+make load         # post entries to the ledger for 30 s and print the rate
+make invariants   # recompute the ledger's promises from its rows
 make down         # remove the containers and their data
 ```
+
+`make smoke` and `make e2e` expect a zero bank balance, so run them before `make load`, or after
+`make down && make up`.
 
 `make up-core` starts the stack without the console and telemetry. `make help` lists every target.
 
@@ -136,14 +154,14 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 
 | Path | What it holds |
 |---|---|
-| [`services/`](services/README.md) | `edge-api` (Go) and `ledger` (Java) |
+| [`services/`](services/README.md) | `edge-api` (Go) and `ledger` (Java, the ledger core) |
 | [`web/`](web/README.md) | The React console, one page |
 | [`contracts/`](contracts/README.md) | protobuf (`ledger` and `payments`, calls and events) and OpenAPI files |
 | [`e2e/`](e2e/README.md) | The Playwright test |
 | [`infra/`](infra/README.md) | Docker Compose, Terraform and the telemetry configuration |
 | `tools/` | The scripts behind the `make` targets |
-| [`docs/`](docs/README.md) | The design, the decisions, the spike notes and the milestone briefs |
-| [`ops/`](ops/README.md) | The operations tooling: the invariant checker and the load tool |
+| [`docs/`](docs/README.md) | The design, the decisions, the briefs and results, the deep dive and the postmortem |
+| [`ops/`](ops/README.md) | The operations tooling: the invariant checker and the load tool. No runbooks yet |
 | [`sim/`](sim/README.md) | The simulated bank |
 
 ## How this project is built
