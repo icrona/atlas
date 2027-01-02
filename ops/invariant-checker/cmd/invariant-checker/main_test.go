@@ -225,6 +225,20 @@ func TestEntryInThePartitionOfAnotherMonth(t *testing.T) {
 	}
 }
 
+func TestAccountWithAnotherLastEntry(t *testing.T) {
+	d := newDatabase(t)
+	// One account behind its postings, and one that says it has none.
+	execute(t, d.admin, "UPDATE ledger.accounts SET last_entry_id = $1 WHERE id = $2",
+		entryUUID(closedMonth, payinClosedMonth), pending1)
+	execute(t, d.admin, "UPDATE ledger.accounts SET last_entry_id = NULL WHERE id = $1", suspense)
+
+	result := d.onlyFails(t, d.env(), "account-last-entry", pending1, suspense,
+		entryUUID(closedMonth, payinClosedMonth), entryUUID(thisMonth, payinSecond), entryUUID(thisMonth, unmatched))
+	if result.Violations != 2 {
+		t.Errorf("violations %d", result.Violations)
+	}
+}
+
 func TestChangeToAClosedMonth(t *testing.T) {
 	d := newDatabase(t)
 	env := d.env()

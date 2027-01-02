@@ -102,9 +102,11 @@ func post(ctx context.Context, conn *pgx.Conn, e entry) error {
 		batch.Queue(`INSERT INTO ledger.postings (entry_id, id, marketplace_id, account_id, side, amount_minor, currency)
 			VALUES ($1, $2, $3, $4, $5, $6, 'SGD')`,
 			id, entryUUID(e.month, e.n*1000+i), marketplace, l.account, l.side, l.amount)
+		// GREATEST, because the seed does not post in id order.
 		batch.Queue(`UPDATE ledger.accounts SET version = version + 1,
+			last_entry_id = GREATEST(last_entry_id, $4),
 			balance_minor = balance_minor + CASE WHEN normal_side = $2 THEN $3::bigint ELSE -$3::bigint END
-			WHERE id = $1`, l.account, l.side, l.amount)
+			WHERE id = $1`, l.account, l.side, l.amount, id)
 		if l.account == safeguarding {
 			moved := l.amount
 			if l.side == "CREDIT" {
