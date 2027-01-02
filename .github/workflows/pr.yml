@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# bash, so that every step runs with pipefail: a failure before a pipe is not lost.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -266,6 +271,14 @@ jobs:
       - name: Say that the Terraform apply was skipped
         if: needs.terraform-apply.outputs.available == 'false'
         run: echo "Terraform apply skipped, no LocalStack token. It was not checked." >> "$GITHUB_STEP_SUMMARY"
+      # A missing or misspelt value would skip a job, and a skipped job passes.
+      - name: Check that every area was decided
+        env:
+          AREAS: ${{ toJSON(needs.changes.outputs) }}
+        run: |
+          jq -e '. as $areas
+            | ["docs", "java", "go", "web", "contracts", "terraform", "e2e", "compose", "workflows"]
+            | all(. as $name | $areas[$name] == "true" or $areas[$name] == "false")' <<<"$AREAS"
       - name: Check the results of the needed jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
