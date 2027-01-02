@@ -11,10 +11,15 @@ import dev.atlas.ledger.adapter.out.postgres.JooqSchemaVersion;
 import dev.atlas.ledger.adapter.out.postgres.JooqTenantUnitOfWork;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetBalanceService;
+import dev.atlas.ledger.application.OpenAccount;
+import dev.atlas.ledger.application.OpenAccountService;
 import dev.atlas.ledger.application.Readiness;
+import dev.atlas.ledger.application.UuidV7;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.SchemaVersion;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
+import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jooq.SQLDialect;
@@ -93,9 +98,25 @@ class LedgerConfig {
         return new GetBalanceService(units);
     }
 
+    // Every instant the ledger puts on a row or into an id comes from here.
     @Bean
-    LedgerGrpcService ledgerGrpcService(GetBalance getBalance) {
-        return new LedgerGrpcService(getBalance);
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    UuidV7 ids() {
+        return new UuidV7(new SecureRandom());
+    }
+
+    @Bean
+    OpenAccount openAccount(PlatformUnitOfWork units, Clock clock, UuidV7 ids) {
+        return new OpenAccountService(units, clock, ids);
+    }
+
+    @Bean
+    LedgerGrpcService ledgerGrpcService(GetBalance getBalance, OpenAccount openAccount) {
+        return new LedgerGrpcService(getBalance, openAccount);
     }
 
     @Bean

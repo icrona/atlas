@@ -3,56 +3,93 @@ package dev.atlas.ledger.adapter.in.grpc;
 import dev.atlas.contracts.ledger.v1.GetBalanceRequest;
 import dev.atlas.contracts.ledger.v1.GetBalanceResponse;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
+import dev.atlas.contracts.ledger.v1.OpenAccountRequest;
+import dev.atlas.contracts.ledger.v1.OpenAccountResponse;
 import dev.atlas.ledger.application.GetBalance;
-import dev.atlas.ledger.application.LedgerStoreUnavailableException;
-import dev.atlas.ledger.application.UnknownAccountException;
+import dev.atlas.ledger.application.OpenAccount;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
-import io.grpc.Status;
+import dev.atlas.ledger.domain.AccountOpening;
+import dev.atlas.ledger.domain.AccountType;
+import dev.atlas.ledger.domain.Caller;
+import dev.atlas.ledger.domain.IdempotencyKey;
+import dev.atlas.ledger.domain.MarketplaceId;
 import io.grpc.stub.StreamObserver;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.Currency;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImplBase {
 
-    private static final Logger log = LoggerFactory.getLogger(LedgerGrpcService.class);
-
     private final GetBalance getBalance;
+    private final OpenAccount openAccount;
 
-    public LedgerGrpcService(GetBalance getBalance) {
+    public LedgerGrpcService(GetBalance getBalance, OpenAccount openAccount) {
         this.getBalance = getBalance;
+        this.openAccount = openAccount;
+    }
+
+    /**
+     * Who is calling. There is no token check yet, so every call is treated as {@code payments} with platform scope.
+     * The token check supplies the caller here, and nowhere else.
+     */
+    private static Caller caller() {
+        return Caller.platform(Caller.PAYMENTS);
     }
 
     @Override
     public void getBalance(GetBalanceRequest request, StreamObserver<GetBalanceResponse> response) {
-        AccountId id;
+        answer(
+                "GetBalance",
+                response,
+                () -> AccountId.parse(request.getAccountId()),
+                id -> toResponse(getBalance.getBalance(id)));
+    }
+
+    @Override
+    public void openAccount(OpenAccountRequest request, StreamObserver<OpenAccountResponse> response) {
+        record Command(IdempotencyKey key, AccountOpening opening) {}
+        answer(
+                "OpenAccount",
+                response,
+                () -> new Command(
+                        new IdempotencyKey(request.getIdempotencyKey()),
+                        new AccountOpening(
+                                marketplace(request.getMarketplaceId()),
+                                AccountType.valueOf(request.getType()),
+                                request.getOwnerRef(),
+                                Currency.getInstance(request.getCurrency()))),
+                command -> OpenAccountResponse.newBuilder()
+                        .setAccountId(openAccount
+                                .open(caller(), command.key(), command.opening())
+                                .toString())
+                        .build());
+    }
+
+    // Two steps, so that only what is wrong with the request is blamed on the caller: an IllegalArgumentException
+    // from the second step is a defect.
+    private static <C, R> void answer(String method, StreamObserver<R> response, Supplier<C> read, Function<C, R> act) {
+        C command;
         try {
-            id = AccountId.parse(request.getAccountId());
+            command = read.get();
         } catch (IllegalArgumentException e) {
-            fail(response, Status.INVALID_ARGUMENT.withDescription(e.getMessage()));
+            response.onError(GrpcFailures.invalid(e.getMessage()));
             return;
         }
-        GetBalanceResponse answer;
+        R result;
         try {
-            answer = toResponse(getBalance.getBalance(id));
-        } catch (UnknownAccountException e) {
-            fail(response, Status.NOT_FOUND.withDescription(e.getMessage()));
-            return;
-        } catch (LedgerStoreUnavailableException e) {
-            log.warn("GetBalance could not reach the ledger store", e);
-            fail(response, Status.UNAVAILABLE.withDescription(e.getMessage()));
-            return;
+            result = act.apply(command);
         } catch (RuntimeException e) {
-            log.error("GetBalance failed", e);
-            fail(response, Status.INTERNAL.withDescription("Internal error"));
+            response.onError(GrpcFailures.of(method, e));
             return;
         }
-        response.onNext(answer);
+        response.onNext(result);
         response.onCompleted();
     }
 
-    private static void fail(StreamObserver<?> response, Status status) {
-        response.onError(status.asRuntimeException());
+    private static Optional<MarketplaceId> marketplace(String id) {
+        return id.isEmpty() ? Optional.empty() : Optional.of(MarketplaceId.parse(id));
     }
 
     private static GetBalanceResponse toResponse(Account account) {
