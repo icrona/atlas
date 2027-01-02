@@ -280,8 +280,10 @@ func TestSlice8_23_EveryFailureOfTheSignatureLooksTheSame(t *testing.T) {
 			t.Errorf("the log has no %q", want)
 		}
 	}
+	// An id that no row has is the caller's own text.
 	for name, secret := range map[string]string{
-		"an API secret": key.Secret, "a wrong secret": wrong.Secret, "a signature": signature[len(signature)-64:],
+		"an unknown key id": unknown.ID,
+		"an API secret":     key.Secret, "a wrong secret": wrong.Secret, "a signature": signature[len(signature)-64:],
 		"a body": `{"a":1}`, "an idempotency key": "order-1", "the bank's secret": bankSecret,
 	} {
 		if strings.Contains(logs, secret) {

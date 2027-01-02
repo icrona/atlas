@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/icrona/atlas/services/edge-api/internal/app"
-	"github.com/icrona/atlas/services/edge-api/internal/domain"
 	"github.com/icrona/atlas/services/edge-api/internal/gen/api"
 )
 
@@ -41,8 +40,8 @@ type Guard func(http.Handler) http.Handler
 // MarketplaceGuard lets a request through when a marketplace's key signed it. The handler finds the caller with
 // CallerFrom, and reads the body that was checked.
 //
-// A refusal is logged with its reason. The signature, the body and the headers' values are never logged, except a key
-// id that has the form of one.
+// A refusal is logged with its reason, and with the key id of the row when a key was found. Nothing of the headers or
+// the body is logged.
 func MarketplaceGuard(auth *app.Authenticator, logger *slog.Logger) Guard {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,11 +70,7 @@ func MarketplaceGuard(auth *app.Authenticator, logger *slog.Logger) Guard {
 
 			caller, err := auth.Authenticate(r.Context(), keyID, idempotencyKey, signed)
 			if err != nil {
-				attrs := []slog.Attr{}
-				if domain.ValidKeyID(keyID) {
-					attrs = append(attrs, slog.String("key_id", keyID))
-				}
-				refuse(w, r, logger, err, attrs...)
+				refuse(w, r, logger, err)
 				return
 			}
 			trace.SpanFromContext(r.Context()).SetAttributes(
@@ -145,12 +140,24 @@ func single(header http.Header, name string) (string, bool) {
 }
 
 // refuse answers a request that the signature check did not let through.
-func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error, attrs ...slog.Attr) {
-	attrs = append(attrs, slog.String("method", r.Method), slog.String("path", r.URL.Path),
-		slog.String("reason", err.Error()))
+func refuse(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	attrs := []slog.Attr{slog.String("method", r.Method), slog.String("path", r.URL.Path)}
+	var refusal *app.Refusal
 	level := slog.LevelInfo
 	var slot *app.SlotError
 	var answer func()
+	switch {
+	case errors.As(err, &refusal):
+		attrs = append(attrs, slog.String("reason", refusal.Reason))
+		if refusal.KeyID != "" {
+			attrs = append(attrs, slog.String("key_id", refusal.KeyID))
+		}
+	case errors.As(err, &slot):
+		attrs = append(attrs, slog.String("reason", "a header cannot fill the key's place"))
+	default:
+		// A failure of Atlas or of something it needs: its text is what an operator reads.
+		attrs = append(attrs, slog.String("reason", "the check could not be made"), slog.String("error", err.Error()))
+	}
 	switch {
 	case errors.Is(err, app.ErrInvalidSignature):
 		answer = func() {

@@ -115,7 +115,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, keyID, idempotencyKey 
 	}
 	if key.State != domain.KeyActive {
 		a.forget(keyID)
-		return Caller{}, refused("revoked key")
+		return Caller{}, refusedKey("revoked key", key)
 	}
 	secret, err := a.secret(ctx, key)
 	if err != nil {
@@ -124,16 +124,18 @@ func (a *Authenticator) Authenticate(ctx context.Context, keyID, idempotencyKey 
 	// The copy of this request. The one in memory has its own minute.
 	defer clear(secret)
 	if !signature.Verify(secret, r.message(slot)) {
-		return Caller{}, refused("the signature does not match")
+		return Caller{}, refusedKey("the signature does not match", key)
 	}
 	// After the signature, so that only the holder of the secret learns of a suspension.
 	if command && key.MarketplaceState == domain.MarketplaceSuspended {
-		return Caller{}, ErrMarketplaceSuspended
+		return Caller{}, &Refusal{
+			Reason: "the marketplace is suspended", KeyID: key.KeyID, cause: ErrMarketplaceSuspended,
+		}
 	}
 	if a.now().Sub(key.LastUsedAt) >= lastUsedStep {
-		a.touch(ctx, key.MarketplaceID, keyID)
+		a.touch(ctx, key.MarketplaceID, key.KeyID)
 	}
-	return Caller{MarketplaceID: key.MarketplaceID, KeyID: keyID, IdempotencyKey: slot}, nil
+	return Caller{MarketplaceID: key.MarketplaceID, KeyID: key.KeyID, IdempotencyKey: slot}, nil
 }
 
 // touch writes when a key was last used, beside the request: the request is good whether or not this is written, and
