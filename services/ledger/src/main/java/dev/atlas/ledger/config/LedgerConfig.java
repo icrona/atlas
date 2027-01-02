@@ -6,18 +6,20 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.ledger.adapter.in.grpc.LedgerGrpcService;
 import dev.atlas.ledger.adapter.in.ops.OpsServer;
-import dev.atlas.ledger.adapter.out.postgres.JooqAccountRepository;
+import dev.atlas.ledger.adapter.out.postgres.JooqPlatformUnitOfWork;
 import dev.atlas.ledger.adapter.out.postgres.JooqSchemaVersion;
+import dev.atlas.ledger.adapter.out.postgres.JooqTenantUnitOfWork;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetBalanceService;
 import dev.atlas.ledger.application.Readiness;
-import dev.atlas.ledger.application.port.out.AccountRepository;
+import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.SchemaVersion;
+import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import java.time.Duration;
 import javax.sql.DataSource;
-import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
@@ -29,15 +31,37 @@ import org.springframework.core.env.Environment;
 class LedgerConfig {
 
     /** The lowest schema version this build can run against. Raise it with a migration the code depends on. */
-    private static final int LOWEST_SCHEMA_VERSION = 1;
+    private static final int LOWEST_SCHEMA_VERSION = 3;
 
-    /** The runtime role only. The timeouts are those of the architecture, section 7.5. */
+    // Two pools, one for each runtime role. The service never has the migrator's credentials.
     @Bean(destroyMethod = "close")
-    HikariDataSource dataSource(Environment environment) {
+    HikariDataSource platformDataSource(Environment environment) {
+        return new HikariDataSource(pool(
+                "platform",
+                require(environment, "LEDGER_DB_URL"),
+                require(environment, "LEDGER_DB_USER"),
+                require(environment, "LEDGER_DB_PASSWORD")));
+    }
+
+    @Bean(destroyMethod = "close")
+    HikariDataSource tenantDataSource(Environment environment) {
+        var config = pool(
+                "tenant",
+                require(environment, "LEDGER_DB_URL"),
+                require(environment, "LEDGER_DB_TENANT_USER"),
+                require(environment, "LEDGER_DB_TENANT_PASSWORD"));
+        // No connection is held while there is no tenant work.
+        config.setMinimumIdle(0);
+        return new HikariDataSource(config);
+    }
+
+    /** The timeouts are those of the architecture, section 7.5. */
+    private static HikariConfig pool(String name, String url, String user, String password) {
         var config = new HikariConfig();
-        config.setJdbcUrl(require(environment, "LEDGER_DB_URL"));
-        config.setUsername(require(environment, "LEDGER_DB_USER"));
-        config.setPassword(require(environment, "LEDGER_DB_PASSWORD"));
+        config.setPoolName(name);
+        config.setJdbcUrl(url);
+        config.setUsername(user);
+        config.setPassword(password);
         config.addDataSourceProperty("connectTimeout", "2");
         config.addDataSourceProperty("socketTimeout", "10");
         config.addDataSourceProperty("tcpKeepAlive", "true");
@@ -46,27 +70,27 @@ class LedgerConfig {
         config.setMaxLifetime(Duration.ofMinutes(5).toMillis());
         // Start without a database. Readiness reports it, and a database outage must not restart the service.
         config.setInitializationFailTimeout(-1);
-        return new HikariDataSource(config);
+        return config;
     }
 
     @Bean
-    DSLContext dslContext(DataSource dataSource) {
-        return DSL.using(dataSource, SQLDialect.POSTGRES);
+    PlatformUnitOfWork platformUnitOfWork(@Qualifier("platformDataSource") DataSource dataSource) {
+        return new JooqPlatformUnitOfWork(DSL.using(dataSource, SQLDialect.POSTGRES));
     }
 
     @Bean
-    AccountRepository accountRepository(DSLContext sql) {
-        return new JooqAccountRepository(sql);
+    TenantUnitOfWork tenantUnitOfWork(@Qualifier("tenantDataSource") DataSource dataSource) {
+        return new JooqTenantUnitOfWork(DSL.using(dataSource, SQLDialect.POSTGRES));
     }
 
     @Bean
-    SchemaVersion schemaVersion(DSLContext sql) {
-        return new JooqSchemaVersion(sql);
+    SchemaVersion schemaVersion(@Qualifier("platformDataSource") DataSource dataSource) {
+        return new JooqSchemaVersion(DSL.using(dataSource, SQLDialect.POSTGRES));
     }
 
     @Bean
-    GetBalance getBalance(AccountRepository accounts) {
-        return new GetBalanceService(accounts);
+    GetBalance getBalance(PlatformUnitOfWork units) {
+        return new GetBalanceService(units);
     }
 
     @Bean

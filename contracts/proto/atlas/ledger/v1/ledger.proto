@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package atlas.ledger.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/icrona/atlas/contracts/gen/go/atlas/ledger/v1;ledgerv1";
 option java_multiple_files = true;
 option java_outer_classname = "LedgerProto";
@@ -12,6 +14,25 @@ service LedgerService {
   // The balance of one account.
   // An unknown account answers NOT_FOUND. A malformed id answers INVALID_ARGUMENT.
   rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+
+  // Opens an account. A repeat with the same key and body answers with the same account id.
+  // The same key with another body answers ALREADY_EXISTS.
+  rpc OpenAccount(OpenAccountRequest) returns (OpenAccountResponse);
+
+  // Posts one journal entry, the only way a balance changes. A repeat with the same key and body gets the first
+  // answer again.
+  // An entry that does not balance, mixes currencies, has an amount that is not above zero or has fewer than two
+  // postings answers INVALID_ARGUMENT. The same key with another body answers ALREADY_EXISTS. A refused recording or
+  // correction answers FAILED_PRECONDITION and stores nothing. An unknown account answers NOT_FOUND. An account of
+  // another marketplace answers PERMISSION_DENIED. A lock wait or statement timeout answers ABORTED.
+  // Too little money is not an error: the answer is OK, with a refusal.
+  rpc PostEntry(PostEntryRequest) returns (PostEntryResponse);
+
+  // Entries in the order of their ids, a page at a time.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+
+  // The sum of all debits and of all credits of the journal.
+  rpc TrialBalance(TrialBalanceRequest) returns (TrialBalanceResponse);
 }
 
 // An amount of money.
@@ -33,4 +54,123 @@ message GetBalanceResponse {
   // The account type, for example BANK_SAFEGUARDING.
   string type = 2;
   Money balance = 3;
+}
+
+message OpenAccountRequest {
+  // For example "seller:{seller id}:SELLER_PENDING".
+  string idempotency_key = 1;
+  // A UUID. Empty for a platform account.
+  string marketplace_id = 2;
+  // An account type of the glossary, for example SELLER_PENDING.
+  string type = 3;
+  string owner_ref = 4;
+  // ISO 4217, "SGD".
+  string currency = 5;
+}
+
+message OpenAccountResponse {
+  // A UUID.
+  string account_id = 1;
+}
+
+// The side of a posting.
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_DEBIT = 1;
+  SIDE_CREDIT = 2;
+}
+
+// One side of an entry on one account.
+message Posting {
+  // A UUID.
+  string account_id = 1;
+  Side side = 2;
+  // Above zero.
+  Money amount = 3;
+}
+
+message PostEntryRequest {
+  // The entry key, for example "payin:{bank reference}".
+  string idempotency_key = 1;
+  // A UUID. Empty only for an entry on platform accounts alone.
+  string marketplace_id = 2;
+  // The part of the key before the first colon.
+  string kind = 3;
+  string reference = 4;
+  // Required when a posting touches BANK_SAFEGUARDING.
+  string bank_reference = 5;
+  // Corrections only: the net the caller expects for the bank reference.
+  optional int64 expected_net_minor = 6;
+  // A UUID. Empty when the entry reverses nothing.
+  string reverses_entry_id = 7;
+  string actor = 8;
+  string reason = 9;
+  google.protobuf.Timestamp effective_at = 10;
+  repeated Posting postings = 11;
+}
+
+message PostEntryResponse {
+  oneof answer {
+    // Posted now, or by an earlier call with this key.
+    Entry entry = 1;
+    // Stored, and permanent for this key.
+    Refusal refusal = 2;
+  }
+}
+
+// A journal entry as it was written. It never changes.
+message Entry {
+  // A UUID version 7, made by the ledger.
+  string id = 1;
+  string idempotency_key = 2;
+  // A UUID. Empty for an entry on platform accounts alone.
+  string marketplace_id = 3;
+  string kind = 4;
+  string reference = 5;
+  // Empty when the entry does not touch the bank.
+  string bank_reference = 6;
+  // A UUID. Empty when the entry reverses nothing.
+  string reverses_entry_id = 7;
+  string actor = 8;
+  string reason = 9;
+  // On a bank entry, the bank's value time.
+  google.protobuf.Timestamp effective_at = 10;
+  // When the ledger wrote the entry.
+  google.protobuf.Timestamp created_at = 11;
+  repeated Posting postings = 12;
+}
+
+enum RefusalReason {
+  REFUSAL_REASON_UNSPECIFIED = 0;
+  // An account's limit forbids the entry.
+  REFUSAL_REASON_INSUFFICIENT_FUNDS = 1;
+}
+
+// The ledger's stored "no" for a key.
+message Refusal {
+  RefusalReason reason = 1;
+}
+
+message ListEntriesRequest {
+  // A UUID. Only entries with a posting on this account. Empty: no filter.
+  string account_id = 1;
+  // The largest number of entries wanted. Zero: the server's default. The server may answer with fewer.
+  int32 limit = 2;
+  // The next_cursor of the page before. Empty for the first page.
+  string cursor = 3;
+}
+
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+  // Empty when there is no further page.
+  string next_cursor = 2;
+}
+
+message TrialBalanceRequest {}
+
+message TrialBalanceResponse {
+  Money total_debits = 1;
+  Money total_credits = 2;
+  // Total debits less total credits. Zero in a correct ledger.
+  Money difference = 3;
 }

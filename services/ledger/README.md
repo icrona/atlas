@@ -6,7 +6,11 @@ The only service that records money. In milestone 1 it does not record any yet. 
 - An unknown account answers `NOT_FOUND`. A malformed id answers `INVALID_ARGUMENT`.
 - A database that cannot be reached answers `UNAVAILABLE`.
 
-The first migration creates the `accounts` table and three platform accounts, each with a balance of zero.
+The first migration creates the `accounts` table and three platform accounts, each with a balance of zero. Later ones
+create the journal, the stored answers, the bank movements and the outbox, with their privileges. Nothing writes to
+them yet. The other methods of the contract answer `UNIMPLEMENTED`.
+Not built yet: a statement timeout while posting must answer `ABORTED`. Today a cancelled statement answers
+`UNAVAILABLE`.
 
 ## Layout
 
@@ -14,7 +18,7 @@ The first migration creates the `accounts` table and three platform accounts, ea
 |---|---|
 | `domain` | `Account`, `AccountId`, `AccountType`, `Money` |
 | `application` | The use cases "get balance" and readiness |
-| `application.port.out` | What the use cases need from outside: the account store and the schema version |
+| `application.port.out` | What the use cases need from outside: the units of work, the account store and the schema version |
 | `adapter.in.grpc`, `adapter.in.ops` | The gRPC method, and the health endpoints |
 | `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
 | `config` | Wiring and the entry point |
@@ -57,16 +61,40 @@ to the serving JVM only, and only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `mi
 
 ## Database
 
-Two roles, so that the running service cannot change the schema.
+Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-database-roles)).
 
 | Role | Used by | May |
 |---|---|---|
 | `ledger_migrator` | The migration step only | Owns the `ledger` database and schema |
-| `ledger_platform` | The running service | Read the accounts and the schema history. No DDL. |
+| `ledger_tenant` | The service, for work of one marketplace | Read accounts and journal rows of that marketplace. No writes. |
+| `ledger_platform` | The service, for all other work | Read and insert. Update only balances, bank nets and `confirmed_at`. Create partitions. |
+| `ledger_checker` | The invariant checker | Read |
 
-- [`db/init-roles.sh`](db/init-roles.sh) creates the database and both roles. A PostgreSQL superuser runs it once. It
-  fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD` and
-  `LEDGER_DB_PASSWORD`.
+- No runtime role can update or delete a journal row, or change the schema.
+- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`.
+- [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
+  It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,
+  `LEDGER_DB_PASSWORD`, `LEDGER_DB_TENANT_PASSWORD` and `LEDGER_DB_CHECKER_PASSWORD`.
+- The image runs that script only on an empty volume. A volume from milestone 1 has no tenant or checker role, and the
+  migration fails on it. `make down` removes the volume.
+
+### Row-level security
+
+- `accounts`, `journal_entries` and `postings` have `FORCE ROW LEVEL SECURITY`.
+- `ledger_tenant` sees rows of the marketplace in `atlas.marketplace_id`, which each transaction sets for itself.
+  Without it, it sees no row.
+- It never sees a row without a marketplace, so no platform account and no balance of `BANK_SAFEGUARDING`.
+- A posting repeats its entry's `marketplace_id`, so the policy needs no join.
+- `ledger_migrator` has no policy, so it sees no row. A migration that changes rows turns `FORCE` off and on again.
+
+### Partitions
+
+- `journal_entries` and `postings` are partitioned by month (UTC) on the entry id.
+- A UUID version 7 starts with its time in milliseconds, and PostgreSQL compares UUIDs byte by byte. A month is the
+  range from the smallest UUID of its first millisecond to that of the next month.
+- The migration creates the current month and the next two with `ledger.create_month_partitions`. The function skips a
+  month that is there. Nothing calls it on a schedule yet.
+
 - The migration step is the same program with the argument `migrate`. It applies the migrations and exits:
   `docker run ... atlas/ledger migrate`.
 - The service does not migrate when it starts.
@@ -78,8 +106,10 @@ Two roles, so that the running service cannot change the schema.
 | Name | Needed by | Meaning |
 |---|---|---|
 | `LEDGER_DB_URL` | Both | JDBC URL, for example `jdbc:postgresql://localhost:5432/ledger` |
-| `LEDGER_DB_USER` | Service | The runtime role, `ledger_platform` |
+| `LEDGER_DB_USER` | Service | `ledger_platform` |
 | `LEDGER_DB_PASSWORD` | Service | Its password |
+| `LEDGER_DB_TENANT_USER` | Service | `ledger_tenant` |
+| `LEDGER_DB_TENANT_PASSWORD` | Service | Its password |
 | `LEDGER_DB_MIGRATOR_USER` | Migration step | `ledger_migrator` |
 | `LEDGER_DB_MIGRATOR_PASSWORD` | Migration step | Its password |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
@@ -98,6 +128,6 @@ A missing required value stops the start and names the variable.
   - `GET /livez` answers 200 while the process answers. It checks nothing else.
   - `GET /readyz` answers 200 when the database is reachable, the schema is new enough and the service is not
     stopping. Otherwise 503.
-- On SIGTERM, `/readyz` fails first. Calls in flight have 25 seconds to finish. Then the connection pool closes.
+- On SIGTERM, `/readyz` fails first. Calls in flight have 25 seconds to finish. Then the connection pools close.
 - Logs are JSON on standard output. With the agent, a line written during a call has `trace_id` and `span_id`, and
   logs also go over OTLP.

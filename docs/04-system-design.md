@@ -1673,6 +1673,7 @@ erDiagram
         boolean allow_negative
         bigint balance_minor
         bigint version
+        text idempotency_key "unique, null for the accounts of the first migration"
     }
     journal_entries {
         uuid id PK "time-ordered, partition key"
@@ -1692,6 +1693,7 @@ erDiagram
     postings {
         uuid entry_id PK "partition key"
         uuid id PK
+        uuid marketplace_id "repeated from the entry, for row-level security"
         uuid account_id FK
         text side
         bigint amount_minor
