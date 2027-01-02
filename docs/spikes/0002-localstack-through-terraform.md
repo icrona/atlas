@@ -35,7 +35,7 @@ encrypted before a LocalStack restart can be decrypted after Terraform is applie
   The bucket and the key were gone. Terraform applied again. The earlier ciphertext decrypted. **Passed.**
 - Control for the restart: a ciphertext from a key with no fixed material did not decrypt afterwards
   (`NotFoundException`). So the restart did lose the keys.
-- DynamoDB, through the CLI only (no Terraform until milestone 4): conditional write, and a duplicate rejected. Passed.
+- DynamoDB, through the CLI only (no Terraform until milestone 3a): conditional write, and a duplicate rejected. Passed.
 - DynamoDB expiry: an item that had already expired was still there after 90 seconds. **Not observed.** LocalStack's
   own trigger, `DELETE /_aws/dynamodb/expired`, removed it. That trigger does not exist on AWS.
 
@@ -55,6 +55,6 @@ encrypted before a LocalStack restart can be decrypted after Terraform is applie
 
 - **A run in CI.** The workflow has the job. It is skipped until the token is a CI secret.
 - The `kind` profile, and the backup plugin that will write to S3 (milestone 5).
-- Whether DynamoDB removes expired items by itself over a longer time. Milestone 4 must not depend on it: a reader
+- Whether DynamoDB removes expired items by itself over a longer time. Milestone 3a must not depend on it: a reader
   checks the expiry time itself.
 - Access policies: the free plan does not enforce them.
