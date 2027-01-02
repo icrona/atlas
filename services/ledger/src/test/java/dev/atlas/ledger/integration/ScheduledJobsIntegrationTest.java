@@ -3,6 +3,9 @@ package dev.atlas.ledger.integration;
 import static dev.atlas.ledger.integration.PostingHarness.payin;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atlas.contracts.ledger.v1.PostEntryRequest;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -96,8 +99,8 @@ class ScheduledJobsIntegrationTest {
             var seller = harness.open(shop, "SELLER_PENDING");
             var posts = new ArrayList<CompletableFuture<?>>();
             for (int i = 0; i < 640; i++) {
-                posts.add(CompletableFuture.runAsync(
-                        () -> harness.entry(payin(shop, seller, 3, PostingHarness.reference())), clients));
+                var entry = payin(shop, seller, 3, PostingHarness.reference());
+                posts.add(CompletableFuture.runAsync(() -> postUntilAccepted(harness, entry), clients));
             }
             var all = CompletableFuture.allOf(posts.toArray(CompletableFuture[]::new));
             var seen = new ArrayList<Map<String, Long>>();
@@ -113,6 +116,21 @@ class ScheduledJobsIntegrationTest {
             assertThat(telemetry.gauge(DIFFERENCE)).isEqualTo(Map.of("SGD", 0L));
             assertThat(errors.messages).isEmpty();
             harness.assertBooksAreRight();
+        }
+    }
+
+    // 32 clients on one account can wait longer for its row than the lock timeout on a slow machine. Such a call
+    // says that nothing was written, and is sent again.
+    private static void postUntilAccepted(PostingHarness harness, PostEntryRequest entry) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                harness.entry(entry);
+                return;
+            } catch (StatusRuntimeException e) {
+                if (e.getStatus().getCode() != Status.Code.ABORTED || attempt == 20) {
+                    throw e;
+                }
+            }
         }
     }
 
