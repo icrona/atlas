@@ -30,7 +30,7 @@ class JournalEntryTest {
                 "",
                 bankReference,
                 expected,
-                Optional.empty(),
+                kind.isReversal() ? Optional.of(Fixtures.REVERSED) : Optional.empty(),
                 "",
                 "",
                 Optional.empty(),
@@ -133,6 +133,27 @@ class JournalEntryTest {
                     .isInstanceOf(InvalidEntryException.class)
                     .hasMessageContaining("bank reference");
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = EntryKind.class,
+            names = {"PAYIN_REVERSE", "SETTLE_REVERSE"})
+    void needsTheEntryThatAReversalReverses(EntryKind kind) {
+        assertThatThrownBy(() -> new JournalEntry(
+                        new IdempotencyKey(kind.code() + ":1"),
+                        Optional.of(SHOP),
+                        kind,
+                        "",
+                        "B",
+                        OptionalLong.of(100),
+                        Optional.empty(),
+                        "",
+                        "",
+                        Optional.empty(),
+                        BALANCED))
+                .isInstanceOf(InvalidEntryException.class)
+                .hasMessageContaining("reverses");
     }
 
     @Test

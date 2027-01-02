@@ -43,6 +43,7 @@ public record JournalEntry(
         check(
                 expectedNetMinor.isPresent() == (kind.classification() == EntryKind.Classification.CORRECTION),
                 "A correction, and only a correction, carries the net it expects");
+        check(!kind.isReversal() || reversesEntryId.isPresent(), "A reversal points at the entry it reverses");
         postings = List.copyOf(postings);
         checkBalance(postings);
     }

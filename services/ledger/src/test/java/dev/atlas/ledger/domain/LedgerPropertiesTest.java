@@ -89,7 +89,7 @@ class LedgerPropertiesTest {
                     "",
                     bankReference,
                     correction ? OptionalLong.of(expected) : OptionalLong.empty(),
-                    Optional.empty(),
+                    recipe.kind().isReversal() ? Optional.of(Fixtures.REVERSED) : Optional.empty(),
                     "",
                     "",
                     Optional.empty(),

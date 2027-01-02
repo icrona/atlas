@@ -22,6 +22,8 @@ final class Fixtures {
             UUID.fromString("01900000-0000-7000-8000-000000000002"),
             Instant.parse("2027-01-02T03:04:05Z"));
 
+    static final EntryId REVERSED = EntryId.parse("01900000-0000-7000-8000-000000000003");
+
     private Fixtures() {}
 
     static AccountId accountId(int number) {
@@ -60,7 +62,7 @@ final class Fixtures {
         return new Account(OTHER_SELLER, AccountType.SELLER_PENDING, sgd(minor), Owner.of(OTHER_SHOP));
     }
 
-    /** A valid entry of the shop. A correction expects a net of zero unless told otherwise. */
+    /** A valid entry of the shop. A correction expects a net of 100 unless told otherwise. */
     static JournalEntry entry(EntryKind kind, Posting... postings) {
         return entry(kind, Optional.of(SHOP), List.of(postings));
     }
@@ -73,8 +75,8 @@ final class Fixtures {
                 kind,
                 "order-1",
                 "BANK-1",
-                correction ? OptionalLong.of(0) : OptionalLong.empty(),
-                Optional.empty(),
+                correction ? OptionalLong.of(100) : OptionalLong.empty(),
+                kind.isReversal() ? Optional.of(REVERSED) : Optional.empty(),
                 "",
                 "",
                 Optional.empty(),

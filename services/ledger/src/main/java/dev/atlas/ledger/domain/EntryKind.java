@@ -48,6 +48,11 @@ public enum EntryKind {
         return classification;
     }
 
+    /** Undoes one earlier entry in full. A write-off is a correction but not a reversal. */
+    public boolean isReversal() {
+        return this == PAYIN_REVERSE || this == SETTLE_REVERSE;
+    }
+
     public static EntryKind of(String code) {
         return Arrays.stream(values())
                 .filter(kind -> kind.code.equals(code))

@@ -91,6 +91,12 @@ public final class PostingDecision {
             return invalid("A recording or a correction, and nothing else, touches BANK_SAFEGUARDING");
         }
 
+        if (entry.kind().isReversal()
+                && !bankDelta.equals(BigInteger.valueOf(entry.expectedNetMinor().orElseThrow())
+                        .negate())) {
+            return invalid("A reversal moves the expected net back, no more and no less");
+        }
+
         // The net rule comes before the limits, so a refusal for lack of money is never stored for an entry that the
         // net would refuse.
         Optional<BankMovement> movement = Optional.empty();

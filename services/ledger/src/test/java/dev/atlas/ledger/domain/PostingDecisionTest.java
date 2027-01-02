@@ -121,10 +121,31 @@ class PostingDecisionTest {
 
     @Test
     void aCorrectionNeedsARowEvenWhenItExpectsZero() {
-        var entry = expecting(REVERSE, 0);
+        var entry = expecting(entry(EntryKind.RECON_WRITEOFF, debit(SELLER, 100), credit(BANK, 100)), 0);
 
         rejected(decide(entry, OptionalLong.empty(), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
         assertThat(decide(entry, OptionalLong.of(0), bank(100), seller(100))).isInstanceOf(Decision.Posted.class);
+    }
+
+    @Test
+    void aReversalMovesExactlyTheExpectedNetBack() {
+        // The wrong direction would double the movement, and a part of it would leave a rest.
+        var again = entry(EntryKind.PAYIN_REVERSE, debit(BANK, 100), credit(SELLER, 100));
+        var part = entry(EntryKind.PAYIN_REVERSE, debit(SELLER, 60), credit(BANK, 60));
+        var more = entry(EntryKind.SETTLE_REVERSE, debit(BANK, 101), credit(SELLER, 101));
+
+        rejected(decide(again, OptionalLong.of(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(decide(part, OptionalLong.of(100), bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
+        rejected(
+                decide(expecting(more, -100), OptionalLong.of(-100), bank(0), seller(0)),
+                Decision.Rejection.VALIDATION_FAILED);
+    }
+
+    @Test
+    void aWriteOffNeedNotMoveTheExpectedNet() {
+        var part = entry(EntryKind.RECON_WRITEOFF, debit(BANK, 1), credit(SUSPENSE, 1));
+
+        assertThat(decide(part, OptionalLong.of(100), bank(100), suspense(0))).isInstanceOf(Decision.Posted.class);
     }
 
     @Test

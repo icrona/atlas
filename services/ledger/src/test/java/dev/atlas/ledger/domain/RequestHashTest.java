@@ -193,7 +193,7 @@ class RequestHashTest {
                         f.reference,
                         f.bankReference,
                         f.expected,
-                        Optional.empty(),
+                        Optional.of(EntryId.parse("44444444-4444-7444-8444-444444444444")),
                         f.actor,
                         f.reason,
                         f.at,
