@@ -21,6 +21,10 @@ final class JooqBankMovementRepository implements BankMovementRepository {
     // that is there and returns it. A row that another transaction is inserting makes this wait until that one ends.
     // The platform role cannot delete, so a savepoint is what can take a new row back.
     //
+    // For a reference that is there, the update that changes nothing writes a new row version, and the old one stays
+    // dead until vacuum. That is accepted: only a correction, or a recording after one, meets such a row, and both are
+    // rare. A pay-in brings a new reference.
+    //
     // The lock is redundant for the entries of today: a net is what entries moved on the one BANK_SAFEGUARDING account,
     // so all that reach this row hold that account's lock already. It stays because the net rule must not depend on
     // that. A hot-account design that drops the account's row lock (system design, "The hot account") leaves this lock

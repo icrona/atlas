@@ -28,9 +28,9 @@ final class JooqEntryWriter implements EntryWriter {
         var entry = write.entry();
         var balances = name("balances").as(JooqAccountRepository.updateBalances(sql, write.accounts(), entry.id()));
         var writes = new ArrayList<CommonTableExpression<?>>();
-        // The order of this list is the order in which PostgreSQL takes the table locks of the statement: accounts,
-        // then
-        // the journal. Making a month takes them in the same order (V5), so keep it, or the two can deadlock.
+        // The order of this list is the order in which PostgreSQL takes the table locks of the statement:
+        // accounts, then the journal. Making a month takes them in the same order (V5), so keep it, or the two
+        // can deadlock. PostingLockTest holds it in place.
         writes.add(balances);
         writes.add(name("entry").as(JooqJournalStore.insertEntry(sql, entry, write.hash(), write.traceparent())));
         writes.add(name("lines").as(JooqJournalStore.insertPostings(sql, entry, write.postingIds())));

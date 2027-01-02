@@ -67,8 +67,10 @@ final class JooqAccountRepository implements AccountRepository {
                 .forUpdate()
                 .asTable("locked");
         // The clock is read outside the subquery, which locks. PostgreSQL does not merge a locking subquery into the
-        // query around it, so each row's reading comes after that row's lock, and the last one after all of them. In
-        // the select list of the locking query itself it would be read before the wait for the lock.
+        // query around it, so each row is read here after its lock is granted, and the last reading after all of them.
+        // In the select list of the locking query itself, the clock would be read before the wait when the holder left
+        // the row unchanged. Only when the holder changed it does the re-check evaluate that list again, after the
+        // wait. PostingLockTest pins this.
         var rows = sql.select(locked.asterisk(), field("clock_timestamp()", OffsetDateTime.class))
                 .from(locked)
                 .fetch();

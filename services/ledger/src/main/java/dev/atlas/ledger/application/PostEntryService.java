@@ -73,10 +73,8 @@ public final class PostEntryService implements PostEntry {
         var bankNet = lockBankNet(session, entry, accounts);
 
         // Read from the database once the accounts are locked, so one clock for every instance. The statement that
-        // locks
-        // them reads it, which saves a round trip under the locks. With no account to lock there is nothing to save,
-        // and
-        // the decision below refuses the entry.
+        // locks them reads it, which saves a round trip under the locks. With no account to lock there is nothing to
+        // save, and the decision below refuses the entry.
         var now = locked.lockedAt().orElseGet(session::now);
         // On one account a later commit must have a later id, or a reader who pages by account misses it. The clock can
         // step back, so the id is also kept above the last entry of every locked account.
