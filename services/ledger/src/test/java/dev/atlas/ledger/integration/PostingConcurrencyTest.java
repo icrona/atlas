@@ -23,7 +23,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -187,22 +189,64 @@ class PostingConcurrencyTest {
     }
 
     // A reader keeps the last id it saw and asks for what comes after it. An entry that committed with a lower id
-    // than one already seen would be lost to it for good.
+    // than one already seen would be lost to it for good. On the database's own clock, which can step back.
     @Test
     void aReaderPagingByAccountWhileEntriesArePostedMissesNone() throws Exception {
         var seller = harness.open(shop, "SELLER_PENDING");
-        // The order holds only while the database's clock does not step back (system design, section 3), and the clock
-        // of a Docker virtual machine can. The test's clock only goes forward, so what is tested is the order of locks
-        // and commits.
-        harness.clock.crawlFrom(Instant.now());
+
+        var seen = pageWhilePosting(seller, posted -> {});
+
+        assertThat(seen).hasSize(200).doesNotHaveDuplicates().isSorted();
+    }
+
+    @Test
+    void aReaderPagingByAccountMissesNoneWhileTheClockStepsBack() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var start = Instant.now().plusSeconds(1);
+        harness.clock.crawlFrom(start);
+
+        var seen = pageWhilePosting(seller, posted -> {
+            if (posted % 50 == 0) {
+                harness.clock.crawlFrom(start.minusMillis(2L * posted));
+            }
+        });
+
+        assertThat(seen).hasSize(200).doesNotHaveDuplicates().isSorted();
+        // The clock did step back under the posters: some ids carry a later time than their entry.
+        assertThat(harness.count(
+                        "SELECT count(*) FROM ledger.journal_entries e JOIN ledger.postings p"
+                                + " ON p.entry_id = e.id WHERE p.account_id = ?::uuid AND"
+                                + " ('x' || left(replace(e.id::text, '-', ''), 12))::bit(48)::bigint"
+                                + " > extract(epoch FROM e.created_at) * 1000 + 50",
+                        seller))
+                .isPositive();
+    }
+
+    /**
+     * Eight posters put 200 entries on the account while a reader pages on from the last id it saw. Returns what the
+     * reader saw.
+     */
+    private List<String> pageWhilePosting(String seller, IntConsumer afterEachPost) throws Exception {
         var posted = new AtomicInteger();
+        // Without it the reader would wait for ever for the entries of a poster that gave up.
+        var failed = new AtomicBoolean();
 
         var results = atOnce(9, worker -> () -> {
             var seen = new ArrayList<String>();
             if (worker > 0) {
-                for (int i = 0; i < 25; i++) {
-                    postUntilAnswered(payin(shop, seller, 1, reference()));
-                    posted.incrementAndGet();
+                boolean finished = false;
+                try {
+                    for (int i = 0; i < 25; i++) {
+                        assertThat(postUntilAnswered(payin(shop, seller, 1, reference()))
+                                        .hasEntry())
+                                .isTrue();
+                        afterEachPost.accept(posted.incrementAndGet());
+                    }
+                    finished = true;
+                } finally {
+                    if (!finished) {
+                        failed.set(true);
+                    }
                 }
                 return seen;
             }
@@ -210,7 +254,7 @@ class PostingConcurrencyTest {
             boolean last = false;
             while (!last) {
                 // Read once more after the last writer has finished.
-                last = posted.get() == 200;
+                last = posted.get() == 200 || failed.get();
                 var page = harness.stub()
                         .listEntries(ListEntriesRequest.newBuilder()
                                 .setAccountId(seller)
@@ -225,7 +269,7 @@ class PostingConcurrencyTest {
             return seen;
         });
 
-        assertThat(results.get(0)).hasSize(200).doesNotHaveDuplicates().isSorted();
+        return results.get(0);
     }
 
     @Test
