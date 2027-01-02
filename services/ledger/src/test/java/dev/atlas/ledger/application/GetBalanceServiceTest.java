@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.AnswerStore;
 import dev.atlas.ledger.application.port.out.BankMovementRepository;
+import dev.atlas.ledger.application.port.out.JournalPartitions;
 import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
@@ -108,6 +109,11 @@ class GetBalanceServiceTest {
 
         @Override
         public Outbox outbox() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public JournalPartitions partitions() {
             throw new UnsupportedOperationException();
         }
     }

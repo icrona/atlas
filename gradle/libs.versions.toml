@@ -27,6 +27,7 @@ grpc-stub = { module = "io.grpc:grpc-stub" }
 grpc-services = { module = "io.grpc:grpc-services" }
 # The API only: the Java agent in the image supplies the implementation.
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
 # Reads the internal token. The signature itself is checked with the JDK's Ed25519.
 nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose-jwt" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java" }

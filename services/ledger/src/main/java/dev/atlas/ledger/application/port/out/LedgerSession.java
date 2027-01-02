@@ -21,4 +21,7 @@ public interface LedgerSession {
     BankMovementRepository bankMovements();
 
     Outbox outbox();
+
+    /** Platform work only. */
+    JournalPartitions partitions();
 }

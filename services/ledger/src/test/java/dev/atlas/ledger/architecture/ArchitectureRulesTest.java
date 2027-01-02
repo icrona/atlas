@@ -30,6 +30,11 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    void anInboundAdapterThatImportsAnotherOneFailsTheRule() {
+        assertFails(ArchitectureRules.inboundAdaptersStayApart(WRONG), "WrongScheduler", "SomeInboundAdapter");
+    }
+
+    @Test
     void aClassThatIsNoNamedUseCaseAndTakesThePlatformUnitOfWorkFailsTheRule() {
         assertFails(
                 ArchitectureRules.platformUnitOfWorkOnlyInNamedUseCases(WRONG),
