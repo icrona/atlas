@@ -1,0 +1,71 @@
+{
+  "tool": "loadgen",
+  "go_version": "go1.27.5",
+  "platform": "linux/amd64",
+  "cpus": 4,
+  "ledger_address": "ledger:9090",
+  "started_at": "2027-01-02T15:18:52.568271725Z",
+  "ended_at": "2027-01-02T15:19:52.9168945Z",
+  "settings": {
+    "marketplaces": 1,
+    "sellers_per_marketplace": 4,
+    "clients": [
+      8
+    ],
+    "count": 0,
+    "retries": 1,
+    "hot_share": 1,
+    "replay_share": 0,
+    "refusal_share": 0,
+    "duration_seconds": 60,
+    "warmup_seconds": 0,
+    "deadline_seconds": 3
+  },
+  "method": "Closed loop: a client sends its next call only after the answer to the one before. While the ledger is slow, fewer calls are sent, so slow periods are under-represented in the percentiles (coordinated omission). They describe the latency at this number of clients, not at a fixed arrival rate.",
+  "balance_check": "Not checked here: payments may not read balances. Every answer is checked against its request and every replay against its first answer. Run invariant-checker after the run.",
+  "steps": [
+    {
+      "clients": 8,
+      "started_at": "2027-01-02T15:18:52.820209566Z",
+      "ended_at": "2027-01-02T15:19:52.91645001Z",
+      "interrupted": false,
+      "measured_seconds": 60.096241067,
+      "entries_per_second": 43.164097353576665,
+      "counts": {
+        "posted": 2594,
+        "replayed": 0,
+        "refused": 0,
+        "retried": 0,
+        "shed": 0,
+        "failed": 0
+      },
+      "hot_share_of_posted": 1,
+      "latency_ms": {
+        "samples": 2594,
+        "p50": 162.559,
+        "p90": 319.231,
+        "p99": 512.511,
+        "p999": 770.047,
+        "max": 821.247
+      },
+      "lock_waits": {
+        "samples": 600,
+        "failed_samples": 0,
+        "interval_ms": 100.14325761166667,
+        "active_sessions_mean": 5.858333333333333,
+        "waiting_sessions_mean": 5.381666666666667,
+        "waiting_sessions_max": 6,
+        "estimated_wait_seconds": 323.3625788280717,
+        "estimated_wait_ms_per_posted_entry": 124.65789469085263,
+        "waiting_samples_by_event": {
+          "transactionid": 720,
+          "tuple": 2509
+        }
+      },
+      "errors": 0
+    }
+  ],
+  "errors": 0,
+  "interrupted": false,
+  "ok": true
+}
