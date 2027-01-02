@@ -103,7 +103,7 @@ class JournalEntryTest {
     @Test
     void limitsTheLengthOfAKeyAndABankReference() {
         var key = "payin:" + "k".repeat(194);
-        var bankReference = "B".repeat(64);
+        var bankReference = "B".repeat(128);
 
         assertThat(entry(key, EntryKind.PAYIN, bankReference, OptionalLong.empty())
                         .bankReference())
@@ -113,7 +113,7 @@ class JournalEntryTest {
                 .hasMessageContaining("200");
         assertThatThrownBy(() -> entry(key, EntryKind.PAYIN, bankReference + "B", OptionalLong.empty()))
                 .isInstanceOf(InvalidEntryException.class)
-                .hasMessageContaining("64");
+                .hasMessageContaining("128");
     }
 
     @Test

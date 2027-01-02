@@ -23,8 +23,12 @@ public record JournalEntry(
         Optional<Instant> effectiveAt,
         List<Posting> postings) {
 
-    /** The bank reference is a primary key of {@code bank_movements}. */
-    static final int MAX_BANK_REFERENCE_LENGTH = 64;
+    /**
+     * The bank reference is a primary key of {@code bank_movements}. The bank's own reference is at most 64 characters.
+     * A derived reference (a repeated statement line) adds the statement date and the line number, so the ledger allows
+     * 128.
+     */
+    static final int MAX_BANK_REFERENCE_LENGTH = 128;
 
     public JournalEntry {
         Objects.requireNonNull(key, "key");
