@@ -47,6 +47,8 @@ where the language changes. Not every event below crosses a context.
   `BankDebitClosed` follows when the debit is offset
 - `BankStatusContradicted`, when a status notification or an enquiry answer names no bank instruction Atlas knows, or
   disagrees with a final state
+- `BankCreditContradicted`, the first time a credit notification repeats a known bank reference with another amount or
+  virtual account. The first record stands
 
 **Reconciling (J6)**
 
@@ -243,7 +245,7 @@ instead.
 | **Bank instruction** | Kind (payout or refund), the payout or refund it serves, amount, a copy of the destination, attempts, `written_off_at` | Amount and destination never change after it is written. Every send and resend uses them, under one idempotency key: the payout id or the refund id. A settled status settles the instruction for this amount. A different amount on the statement becomes an `AMOUNT_MISMATCH` break. It can be marked as not paid (below). |
 | **Bank credit** | Bank reference, virtual account, amount, sender account (stored encrypted), value time, marketplace (empty until matched), state, `unmatched_seq`, `written_off_at`, claim | One record per bank reference, however often the bank repeats itself (I5). Each time a credit is `UNMATCHED`, it takes exactly one of the four exits below. A matched credit stays `MATCHED` while its payment is refunded and becomes `RETURNED_TO_SENDER` when that refund settles. A reversed credit can be restored once, by a statement. |
 | **Bank debit** | Bank reference (its identity), amount, value time, the bank instruction it names (may be empty), state, claim | Created only from a statement line, when the line does not settle an instruction by the normal path or by a late settle. One record per bank reference. It is saved as `RECEIVED` before its entry is posted. It becomes `UNMATCHED` in the same transaction that records `BankDebitUnmatched` for publishing. It leaves `UNMATCHED` only by an offset. |
-| **Fee rule** | Rate in basis points, fixed amount, per marketplace | Rounds half up to the cent. Never produces a fee above the amount. A fee of zero and a fee equal to the amount are valid. A change applies to payments created after it. |
+| **Fee rule** | Rate in basis points, fixed amount, per marketplace | Rounds half up to the cent. A fee above the amount is never stored: the payment is refused at creation. A fee of zero and a fee equal to the amount are valid. A change applies to payments created after it. |
 
 The value time is when the money moved, as the bank states it. Every bank status and every statement line carries it,
 and settle entries use it.
@@ -390,7 +392,7 @@ The four answers to `REVERSE`:
 | **Marketplace** | Name, state (`PENDING`, `ACTIVE` or `SUSPENDED`) | An `ops_admin` creates it, suspends it with a written reason and resumes it. It becomes `ACTIVE` only after its three ledger accounts are opened and its fee rule is stored. It has at most five active API keys. |
 | **API key** | Marketplace, key id, signing secret, name, idempotency key, request hash, created by, created at, last used at, revoked at | It belongs to exactly one marketplace. The secret is stored encrypted and shown once. Only a `marketplace_admin` creates one. An operator's own session can never create or read one; an `ops_admin` can revoke one. Unique on marketplace and idempotency key: a repeated creation returns the key without its secret. |
 | **Staff binding** | Subject (the person's identifier at the identity provider), marketplace, role, who bound it, when | The rules below. |
-| **Seller** | Marketplace, display name, state | A seller belongs to exactly one marketplace, for ever (I8). Sellers are refused until the marketplace is `ACTIVE`. |
+| **Seller** | Marketplace, display name, state (`PENDING` or `ACTIVE`) | It becomes `ACTIVE` when its wallet is stored. A payment for a `PENDING` seller is refused. A seller belongs to exactly one marketplace, for ever (I8). Sellers are refused until the marketplace is `ACTIVE`. |
 
 The rules of a staff binding:
 
@@ -583,6 +585,7 @@ key is therefore the same instruction to the bank.
 | `BankDebitUnmatched` | Payments | Attention queue | |
 | `BankDebitClosed` | Payments | Attention queue | |
 | `BankStatusContradicted` | Payments | Attention queue | |
+| `BankCreditContradicted` | Payments | Attention queue | Once per bank reference. |
 | `PayoutDeclined` | Payments | Notifications | `payout.declined` |
 | `PayoutSettled` | Payments | Notifications, attention queue | `payout.settled` |
 | `PayoutReturned` | Payments | Notifications, attention queue | `payout.returned`, with a `reason` |
@@ -623,6 +626,7 @@ An attention item has a kind and a reference. It closes by an event, or by an op
 | Returned refund | `RefundReturned` | An operator |
 | Hold reversed | `PaymentHoldReversed` | An operator |
 | Contradicted status | `BankStatusContradicted` | An operator |
+| Contradicted credit | `BankCreditContradicted` | An operator |
 | Rejected statement | `StatementRejected` | An operator |
 | Break | `BreakOpened` | `BreakResolved` |
 

@@ -265,6 +265,7 @@ be sent again after any error.
 | Console, per user | 20 requests a second. |
 | Request body | 64 KB. |
 | `Idempotency-Key` | 1 to 64 characters from letters, digits, `-` and `_`. |
+| Largest payment | 10,000,000.00 SGD. One platform setting, in cents, given to `edge-api` and `payments`. Both check it when a payment is created. It guards against mistakes, and it keeps the fee calculation inside 64 bits. It never applies to a bank credit. |
 | Payment expiry | 15 minutes to 7 days from creation. 24 hours by default. |
 | Request deadline | 3 seconds, passed on to every internal call ([calls between services](03-architecture.md#73-calls-between-services)). |
 | List page | 20 by default, 100 at most. |
@@ -307,6 +308,9 @@ Seller onboarding is synchronous. `edge-api` creates the seller and calls `payme
 a retry finishes a half-done onboarding.
 
 Creating a payment makes no bank call. Atlas assigns virtual account numbers from a prefix it owns.
+
+A seller's two balances are read with one call to `ledger.ListAccounts`, with the seller as the owner. The operator's
+list of accounts uses the same method from milestone 4.
 
 ## 2. Exactly once
 
@@ -525,6 +529,9 @@ A service must change its database and tell others about it. It cannot do both a
 - **A consumer that keeps state per aggregate ignores an event older than the one it has applied.** So a dead letter
   that is sent again late cannot reopen what a newer event closed. The attention queue does this. `recon` adds up
   postings, a sum that does not depend on their order.
+- **A row that can never be sent stops the relay** (the broker refuses it for good, for example because it is too
+  large). The relay logs an error and tries again with backoff. It does not skip the row and does not dead-letter it:
+  that would hide a fact and break the order of its key.
 - The age of the oldest unpublished row is a metric with an alert.
 - The outbox, the inbox and the sagas assume that a commit Atlas acknowledged is on two servers. Synchronous replication
   gives that, under the conditions in [section 3](#what-a-commit-guarantees)
@@ -1150,6 +1157,10 @@ sequenceDiagram
 - **Repeated `POST`.** The edge returns the stored 2xx response. If the edge record is gone, the unique marketplace and
   key on the payment returns the same payment, or `IDEMPOTENCY_CONFLICT` if the request differs.
 - **Duplicate notification.** A finished credit is acknowledged and ignored. One still `RECEIVED` is resumed.
+- **A known bank reference with another amount or virtual account.** The first record stands and nothing is posted for
+  the second. It is answered like any duplicate, logged and counted. The first time for a reference, it raises
+  `BankCreditContradicted` for the attention queue. The statement decides which was right.
+- **The fee is above the amount.** The payment is refused with `VALIDATION_FAILED`, and nothing is stored.
 - **Crash after `PostEntry`.** The money is in the ledger and the payment is not yet `HELD`. The step runs again, gets
   the same entry and saves the state.
 - **A second transfer for the same payment.** It has its own bank reference. It cannot take the claim or the state, so
@@ -1271,10 +1282,12 @@ sequenceDiagram
   caller gets `INSUFFICIENT_FUNDS`. A later release posts under the new key, so an old refusal does not block it.
 - **Release races a refund.** Only one can claim the payment. The other gets a conflict.
 - **Crash after `PostEntry`.** The step runs again and gets the same entry.
+- **No answer from the ledger.** The claim stays and the caller gets `REQUEST_IN_PROGRESS`. Claim recovery finishes the
+  release.
 - **Rounding.** The fee was fixed at creation. The seller's share is the amount minus the fee, so 97.00 + 3.00 = 100.00
   (I6).
 - **Zero postings are left out.** With a fee of zero the entry has two postings. With a fee equal to the amount there is
-  no posting for the seller. A fee is never above the amount.
+  no posting for the seller. A fee is never above the amount: such a payment is refused at creation.
 
 ### S4: refund
 
@@ -1804,6 +1817,7 @@ erDiagram
         text state
         integer unmatched_seq "times it entered UNMATCHED"
         timestamptz written_off_at "null unless its movement was written off"
+        timestamptz contradicted_at "first repeat that differed"
         bigint aggregate_version
         text claim
         bytea claim_request
@@ -1916,7 +1930,7 @@ erDiagram
     }
     state_changes {
         uuid id PK
-        uuid aggregate_id
+        text aggregate_id "a uuid, or a bank reference"
         text aggregate_type
         text from_state
         text to_state
@@ -1927,6 +1941,8 @@ erDiagram
     outbox {
         uuid event_id PK
         bigint seq UK "from a sequence"
+        text event_type "goes out as a header"
+        text event_key "the key of the message"
         bigint aggregate_version
         bytea payload
         text trace_context
@@ -2225,6 +2241,8 @@ erDiagram
 - The identity provider keeps its users, factors and sessions in its own database. No Atlas service reads it.
 - Every console command writes to `audit_log`: subject (`actor_id`), role (`actor_type`), `acr`, `auth_time`, source
   address, reason (where one is required) and trace id. A mark as not paid also records `bank_confirmed`.
+- A command that runs in another service gets one row before the call and one with its outcome, because the two
+  databases share no transaction.
 - `GET /v1/audit` reads the rows of the caller's marketplace about keys, staff, webhook endpoints and suspensions.
 
 An attention item has a kind and a reference. It closes by an event, or by an `ops_agent` with a reason. The close route
@@ -2242,6 +2260,7 @@ does not open it. An item that was never open is not shown in the queue.
 | Returned refund | `RefundReturned` | An `ops_agent` |
 | Hold reversed | `PaymentHoldReversed` | An `ops_agent` |
 | Contradicted status | `BankStatusContradicted` | An `ops_agent` |
+| Contradicted credit | `BankCreditContradicted` | An `ops_agent` |
 | Rejected statement | `StatementRejected` | An `ops_agent` |
 | Break | `BreakOpened` | `BreakResolved` |
 
@@ -2316,7 +2335,9 @@ The events, their consumers and their webhook names are listed in the [domain mo
 - Each topic has a dead-letter topic with the suffix `.dlq`. A dead letter keeps its headers.
 - Topic retention is 7 days. A consumer that must rebuild further back reads the owning service's query API.
 - Payloads are protobuf. Schemas are compiled in from `contracts/`. There is no schema registry at first.
-- Every event has an envelope: event id, type, time it happened, marketplace id and `aggregate_version`.
+- Every event has an envelope: event id, type, time it happened, marketplace id and `aggregate_version`. The type is the
+  header `atlas-event-type` on every topic, so a consumer can skip an event without decoding it. The event id is in the
+  header `atlas-event-id` too. The rest is in the payload. An `EntryPosted` names its marketplace in its entry.
 - `PayoutReturned` and `RefundReturned` carry a `reason`: `REJECTED_BY_BANK`, `MARKED_NOT_PAID` or `SETTLE_REVERSED`.
 - Each event carries the `traceparent` header, taken from its outbox row.
 - A dependency error (database down, timeout, deadlock) is retried for ever with backoff while the consumer pauses.

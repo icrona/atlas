@@ -82,7 +82,9 @@ key can list endpoints and deliveries, and replay a delivery.
     left the bank and settles no instruction by the normal path.
 - **Fee.** The marketplace's commission: a rate in basis points plus a fixed amount, set per marketplace. It is
   rounded half up to the cent and the seller receives the remainder. It is fixed when the payment is created and
-  taken at release.
+  taken at release. A payment whose amount does not cover the fee is refused at creation.
+- **Largest payment.** 10,000,000.00 SGD, a [platform setting](04-system-design.md#limits). It limits the creation of a
+  payment, never the recording of money that has arrived.
 - **Refund.** Full amount only, and only while the money is held. It returns the bank credit to its sender. The fee is
   not charged.
 - **Payout.** Any amount up to the available balance, to the seller's one registered bank account. No payout fee.
@@ -147,7 +149,7 @@ key can list endpoints and deliveries, and replay a delivery.
 
 | Simulated | By | Notes |
 |---|---|---|
-| The bank | `bank-sim`, a service to be written in this repo | It will provide virtual accounts, credit notifications, transfers, status enquiry and a daily statement. It will inject faults: duplicates, delays, reordering, timeouts after success, rejections, statement errors. |
+| The bank | `bank-sim`, a service to be written in this repo | It will accept transfers to virtual accounts and provide credit notifications, transfers, status enquiry and a daily statement. It will inject faults: duplicates, delays, reordering, timeouts after success, rejections, statement errors. |
 | Buyers | `bank-sim` | A transfer will be made by an API call or from the simulator panel. |
 | Marketplaces | Seed data and a load script | Two fictional marketplaces with sellers. |
 | The company's sign-in system | Keycloak (an open-source identity provider), running locally | The seed step will create the demo users. No credential is committed. |
