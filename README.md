@@ -136,7 +136,7 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 
 | Path | What it holds |
 |---|---|
-| [`services/`](services/README.md) | `edge-api` (Go) and `ledger` (Java) |
+| [`services/`](services/README.md) | `edge-api` (Go), `ledger` and `payments` (Java) |
 | [`web/`](web/README.md) | The React console, one page |
 | [`contracts/`](contracts/README.md) | protobuf (`ledger` and `payments`, calls and events) and OpenAPI files |
 | [`e2e/`](e2e/README.md) | The Playwright test |

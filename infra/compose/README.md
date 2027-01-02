@@ -19,7 +19,7 @@ Run the `make` targets from the repository root.
 For any other Compose command use `tools/compose.sh`, for example `tools/compose.sh --profile core restart ledger`.
 It sets the project name and reads `.env` (if there is one), `versions.env` and `dev.env`.
 
-A service gets its telemetry endpoint from `make up`. If Compose recreates `ledger` or `edge-api` by hand, export
+A service gets its telemetry endpoint from `make up`. If Compose recreates `ledger`, `payments` or `edge-api` by hand, export
 `ATLAS_OTLP_ENDPOINT=http://otel-collector:4318` first, or it runs without telemetry.
 
 `make up-core` after `make up` leaves the `obs` and `ui` containers running. Use `make down` first for the lean stack alone.
@@ -28,7 +28,7 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 
 | Profile | Starts | State |
 |---|---|---|
-| `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-api` | Built |
+| `core` | `postgres`, `ledger-migrate`, `ledger`, `payments-migrate`, `payments`, `edge-api` | Built |
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | [The console](../../web/README.md) | Built |
 | `cloud` | LocalStack and the [Terraform apply](../terraform/README.md) | Built. Needs a token. |
@@ -40,12 +40,14 @@ without a LocalStack token for now: it says whether it started `cloud`. `make up
 
 ## Start order
 
-1. `postgres` starts. On an empty volume it creates the `ledger` database and its four roles.
+1. `postgres` starts. On an empty volume it creates the databases `ledger` and `payments`, each with its four roles. A
+   volume from before `payments` has no second database: run `make down` first.
 2. `ledger-migrate` applies the migrations under the migrator role, and exits.
 3. `ledger` starts only after the migration succeeded.
-4. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
-5. `console` waits for nothing. Without `edge-api` the page shows an error.
-6. With `cloud`, after the rest is healthy: `localstack` starts, then `terraform-apply` applies, checks and exits.
+4. `payments-migrate`, then `payments`, which does not wait for the ledger.
+5. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
+6. `console` waits for nothing. Without `edge-api` the page shows an error.
+7. With `cloud`, after the rest is healthy: `localstack` starts, then `terraform-apply` applies, checks and exits.
 
 ## Ports
 
@@ -57,11 +59,13 @@ All on 127.0.0.1. Change a port in `dev.env`, or set the variable in your shell.
 | 8080 | `ATLAS_EDGE_API_PORT` | `edge-api` API |
 | 8082 | `ATLAS_EDGE_API_OPS_PORT` | `edge-api` operations: `/livez`, `/readyz` |
 | 8081 | `ATLAS_LEDGER_OPS_PORT` | `ledger` operations |
+| 8083 | `ATLAS_PAYMENTS_OPS_PORT` | `payments` operations |
 | 15432 | `ATLAS_POSTGRES_PORT` | PostgreSQL, for debugging |
 | 3000 | `ATLAS_GRAFANA_PORT` | Grafana, with `obs` |
 | 4566 | `ATLAS_LOCALSTACK_PORT` | LocalStack, with `cloud` |
 
-Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`, `edge-api:8080`.
+Inside the network `atlas`, services reach each other by name: `postgres:5432`, `ledger:9090`, `payments:9090`,
+`edge-api:8080`.
 
 ## Configuration
 
@@ -72,6 +76,11 @@ Inside the network `atlas`, services reach each other by name: `postgres:5432`, 
   `dev.env` wins over it for every variable that `dev.env` sets, so change those in your shell.
 - `ATLAS_ENV_FILE=/dev/null` runs as if there were no `.env`.
 - [`.env.example`](../../.env.example) lists every variable.
+
+## Database connections
+
+PostgreSQL allows 100. One instance of `ledger` uses up to 12 (9 pooled, 1 for readiness, 2 leader sessions), and one of
+`payments` up to 11 (9 pooled, 1 for readiness, 1 leader session).
 
 ## Reset
 
@@ -88,6 +97,8 @@ make down && make up
 | `postgres` | 384 MB |
 | `ledger` | 512 MB |
 | `ledger-migrate` | 384 MB, and it exits |
+| `payments` | 512 MB |
+| `payments-migrate` | 384 MB, and it exits |
 | `edge-api` | 64 MB |
 | `invariant-checker` | 128 MB, and it exits |
 | `console` | 64 MB |
@@ -101,7 +112,7 @@ make down && make up
 
 - Each one runs with no capabilities and `no-new-privileges`, as a non-root user with a read-only root file system.
   `localstack` is the exception: its image runs as root and writes to its own file system.
-- They restart unless you stop them. `ledger-migrate`, `terraform-apply` and `localstack` never restart.
+- They restart unless you stop them. `ledger-migrate`, `payments-migrate`, `terraform-apply` and `localstack` never restart.
 
 ## A Docker that is not at the default socket
 
