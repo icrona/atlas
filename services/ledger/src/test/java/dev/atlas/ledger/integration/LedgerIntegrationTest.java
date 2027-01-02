@@ -36,7 +36,7 @@ class LedgerIntegrationTest {
         LedgerUnderTest.migrate(database);
         ledger = LedgerUnderTest.serve(database);
         channel = LedgerUnderTest.channel(ledger);
-        stub = LedgerServiceGrpc.newBlockingStub(channel);
+        stub = LedgerServiceGrpc.newBlockingStub(channel).withInterceptors(TestTokens.asTheRightCaller());
     }
 
     @AfterAll

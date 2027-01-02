@@ -34,8 +34,8 @@ Every Atlas service runs as two instances in `ci` and in the reference topology.
 - On a stop signal an instance fails readiness, takes no new work, finishes what it holds and exits within 25 seconds.
 - Calls between services carry a deadline (3 seconds from `edge-api`).
 - A call is retried at one place only: by `edge-api`, once, only on "unavailable", with jitter. `payments` does not
-  retry its call to `ledger` inside a request; the saga's recovery does. At most 10 percent of a client's calls in any
-  10 seconds may be retries.
+  retry its call to `ledger` inside a request; the saga's recovery does. In any 10 seconds, a client may retry at most
+  10 percent of its calls or 3 calls, whichever is greater.
 - Internal Services are headless and gRPC clients balance round robin. A client resolves the name again when a
   connection closes, and waits at most 2 seconds before reconnecting. A server ends a connection after 5 minutes at
   most.

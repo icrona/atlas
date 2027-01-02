@@ -236,6 +236,8 @@ Seller onboarding and creating a payment are described in [the public API](04-sy
   the scope `platform`.
 - For a console caller, the role is one of the five in [who may call what](#24-who-may-call-what). For a call that
   came with an API key, the role is `marketplace_api`.
+- A call that a service starts itself carries the role `service`. `recon` carries `service` only. `payments` carries
+  `service`, or the role passed on from the user's call, one of those above. Any other role is refused.
 - Calls from `edge-api` to `payments` for marketplace administration need `ops_admin`. Corrections need `ops_agent`.
 - `edge-api`, `payments` and `recon` each have their own key pair. The private key is in Secrets Manager, readable by
   policy only by that service (see the limit under [database roles](#46-database-roles)). Public keys are configuration
@@ -254,9 +256,9 @@ Seller onboarding and creating a payment are described in [the public API](04-sy
 | `recon` | `edge-api` | Queries and resolve | `platform`, an operator role. Resolve needs `ops_agent` |
 | `webhook-dispatcher` | `edge-api` | Endpoints, deliveries, test, rotate, delete and replay | A marketplace: the caller's own, or the one an operator's route names |
 
-`ledger.PostEntry` refuses an entry whose accounts are not all owned by the token's marketplace or by the platform. A
-`platform` token can post only when it comes from `payments`. The reasons are in
-[ADR-0014](adr/0014-identity-tenancy-and-isolation.md).
+`ledger.PostEntry` refuses an entry whose accounts are not all owned by the token's marketplace or by the platform. An
+entry that names no marketplace needs a `platform` token. A `platform` token can post only when it comes from
+`payments`. The reasons are in [ADR-0014](adr/0014-identity-tenancy-and-isolation.md).
 
 ### 3.3 Events
 
@@ -564,7 +566,7 @@ The reasons are in [ADR-0021](adr/0021-several-instances-of-every-service.md). T
 |---|---|
 | Deadline | `edge-api` gives every request 3 seconds. The deadline travels with each gRPC call. A service refuses work whose deadline has passed. A deadline never cancels a commit in progress. |
 | Retry | A call is retried at one place only: by `edge-api`, the first caller. It tries once more, only on "unavailable", with jitter (a random wait). This is safe because every command carries its key. `payments` does not retry its call to `ledger` inside a request: the claim recovery scheduler finishes an interrupted saga step. |
-| Retry budget | At most 10 percent of a client's calls in any 10 seconds may be retries. |
+| Retry budget | In any 10 seconds, a client may retry at most 10 percent of its calls or 3 calls, whichever is greater. |
 | Load balancing | gRPC keeps one long connection, so a plain Kubernetes Service would send all calls to one instance. Internal Services are headless (the name resolves to every instance) and clients balance round robin. A client resolves the name again when a connection closes, and waits at most 2 seconds before reconnecting. A server ends a connection after 5 minutes at most, which also spreads load. |
 | Rolling update | A new instance counts as available only after a minimum ready time (15 seconds, an estimate). How quickly a client sees a new address is unverified: milestone 5 measures it and sets the minimum ready time above it. The target "no failed request during a rolling update" is counted at the edge, by a client that does not retry. Internal calls may use their one retry. |
 | Shedding | Each instance caps its requests in flight. Above the cap it answers with a status that is not retried: `RESOURCE_EXHAUSTED` in gRPC, and 503 `OVERLOADED` with `Retry-After` at the public API. Waiting for a database connection is capped at 250 ms. |

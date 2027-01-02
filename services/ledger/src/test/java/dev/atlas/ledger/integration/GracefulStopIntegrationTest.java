@@ -39,6 +39,7 @@ class GracefulStopIntegrationTest {
                         .isEqualTo(Duration.ofSeconds(25));
                 var port = LedgerUnderTest.opsPort(ledger);
                 var answer = LedgerServiceGrpc.newFutureStub(channel)
+                        .withInterceptors(TestTokens.asTheRightCaller())
                         .withDeadlineAfter(60, TimeUnit.SECONDS)
                         .getBalance(balanceOf(BANK_SAFEGUARDING_ID));
                 assertThat(inFlight.await(30, TimeUnit.SECONDS)).isTrue();

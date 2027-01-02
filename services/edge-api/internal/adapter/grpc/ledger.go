@@ -3,6 +3,7 @@ package grpcadapter
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/icrona/atlas/services/edge-api/internal/app"
@@ -24,14 +26,18 @@ import (
 type Ledger struct {
 	conn   *grpc.ClientConn
 	client ledgerv1.LedgerServiceClient
+	key    ed25519.PrivateKey
+	now    func() time.Time
+	budget *budget
 }
 
 // Dial prepares the connection. It does not wait for the ledger: edge-api can start before it.
-func Dial(addr string) (*Ledger, error) {
-	return dial(addr, net.DefaultResolver.LookupHost)
+// The key signs the internal token of each call.
+func Dial(addr string, key ed25519.PrivateKey) (*Ledger, error) {
+	return dial(addr, key, net.DefaultResolver.LookupHost)
 }
 
-func dial(addr string, lookup lookupFunc) (*Ledger, error) {
+func dial(addr string, key ed25519.PrivateKey, lookup lookupFunc) (*Ledger, error) {
 	// A ledger that comes back is found within a few seconds, not after gRPC's default of up to 2 minutes: this caps
 	// the wait between connection attempts, and the resolver (resolver.go) does the same for the name lookup.
 	reconnect := backoff.DefaultConfig
@@ -40,7 +46,7 @@ func dial(addr string, lookup lookupFunc) (*Ledger, error) {
 
 	conn, err := grpc.NewClient(scheme+":///"+addr,
 		grpc.WithResolvers(resolverBuilder{lookup: lookup}),
-		// Plaintext inside the network. Internal tokens arrive in milestone 2.
+		// Plaintext inside the network. Who calls is proved by the token.
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		// A client span for each call, and the trace context in its metadata, so that the ledger continues the trace.
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
@@ -51,7 +57,13 @@ func dial(addr string, lookup lookupFunc) (*Ledger, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ledger client for %q: %w", addr, err)
 	}
-	return &Ledger{conn: conn, client: ledgerv1.NewLedgerServiceClient(conn)}, nil
+	return &Ledger{
+		conn:   conn,
+		client: ledgerv1.NewLedgerServiceClient(conn),
+		key:    key,
+		now:    time.Now,
+		budget: &budget{now: time.Now},
+	}, nil
 }
 
 // Close closes the connection.
@@ -59,9 +71,15 @@ func (l *Ledger) Close() error {
 	return l.conn.Close()
 }
 
-// Balance asks the ledger for one account.
+// Balance asks the ledger for one account. It tries a second time, once, when the first answer is "unavailable".
+// Both attempts share the deadline of ctx.
 func (l *Ledger) Balance(ctx context.Context, accountID string) (domain.Account, error) {
-	res, err := l.client.GetBalance(ctx, &ledgerv1.GetBalanceRequest{AccountId: accountID})
+	req := &ledgerv1.GetBalanceRequest{AccountId: accountID}
+	l.budget.called()
+	res, err := l.getBalance(ctx, req)
+	if status.Code(err) == codes.Unavailable && pause(ctx) && l.budget.retry() {
+		res, err = l.getBalance(ctx, req)
+	}
 	if err != nil {
 		return domain.Account{}, translate(err)
 	}
@@ -77,6 +95,17 @@ func (l *Ledger) Balance(ctx context.Context, accountID string) (domain.Account,
 			Currency:    res.GetBalance().GetCurrency(),
 		},
 	}, nil
+}
+
+// getBalance is one attempt, with a token of its own.
+func (l *Ledger) getBalance(ctx context.Context, req *ledgerv1.GetBalanceRequest) (
+	*ledgerv1.GetBalanceResponse, error,
+) {
+	token, err := signToken(l.key, l.now())
+	if err != nil {
+		return nil, err
+	}
+	return l.client.GetBalance(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), req)
 }
 
 // translate turns a gRPC status into the errors of the port. The status stays in the text, for the log.

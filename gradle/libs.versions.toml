@@ -10,6 +10,7 @@ protobuf-plugin = "0.10.1"
 archunit = "1.5.1"
 # Stay on 1.9: from 1.10 the engine prints text meant to steer coding tools into ignoring test results.
 jqwik = "1.9.3"
+nimbus-jose-jwt = "10.11.1"
 pitest-plugin = "1.19.0"
 pitest-core = "1.31.1"
 pitest-junit5 = "1.2.3"
@@ -22,8 +23,12 @@ spring-boot-starter-grpc-server = { module = "org.springframework.boot:spring-bo
 
 grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
 grpc-stub = { module = "io.grpc:grpc-stub" }
+# The reflection service, which the server registers and a test calls.
+grpc-services = { module = "io.grpc:grpc-services" }
 # The API only: the Java agent in the image supplies the implementation.
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+# Reads the internal token. The signature itself is checked with the JDK's Ed25519.
+nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose-jwt" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
 grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }

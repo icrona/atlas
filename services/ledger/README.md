@@ -25,12 +25,46 @@ rows stay unpublished.
 
 ### Not built yet
 
-- **Token check** (the token slice of milestone 2). There is none: every call is treated as `payments` with platform
-  scope. Anyone who can reach the port can post. `LedgerGrpcService.caller()` is where the check will supply the caller.
 - **Trial-balance scheduler** and its gauge (the trial balance slice).
 - **Partition creation job** and the leader lock (the same slice). Only the months the migration made exist.
 - **Invariant checker** and **load tool** (their own slices).
 - **Outbox relay** (milestone 3).
+
+## Who may call
+
+Every gRPC call needs an internal token in the `authorization` metadata, as `Bearer` (health checks and the operations
+port do not). It is checked before the method runs, so a refused call never reaches the database.
+
+- A JWT signed with EdDSA (Ed25519). Nimbus JOSE+JWT reads it. The JDK checks the signature.
+- The public key is picked by `iss`, from the configured callers. The header picks nothing, and any other algorithm is
+  refused.
+- `aud` is `ledger`. `iat` and `exp` are required, at most 60 seconds apart, with 5 seconds of leeway
+  ([the design](../../docs/03-architecture.md#72-rules-for-more-than-one-instance)). Times are whole seconds.
+- The token is three parts of unpadded base64url, each written the canonical way.
+- `sub` and `role` are required. So is exactly one of `marketplace_id` and `scope: "platform"`.
+- Refused: `UNAUTHENTICATED` with `INVALID_TOKEN` for a bad token, `PERMISSION_DENIED` with `FORBIDDEN` for a caller
+  that may not.
+
+Roles: `payments` carries `service` or a user's role (the five console roles, `marketplace_api`). `recon` carries
+`service`. `edge-api` carries a user's role.
+
+| Caller | Methods | Scope |
+|---|---|---|
+| `payments` | `PostEntry`, `OpenAccount` | A marketplace, or `platform` |
+| `edge-api` | `GetBalance`, `ListEntries` | A marketplace (any role of the design), or `platform` (an `ops_` role) |
+| `edge-api` | `TrialBalance` | `platform` (an `ops_` role) |
+| `recon` | `GetBalance` of `SUSPENSE`, `ListEntries` of `BANK_SAFEGUARDING` | `platform` |
+
+- A marketplace token of `payments` posts entries of its marketplace only. An entry that names none needs `platform`.
+- A marketplace token reads under the tenant role, so another marketplace's account answers `NOT_FOUND`.
+- The public keys come from the environment in this milestone. In production they would be read from Secrets Manager.
+  That is not built.
+- The key pairs in [`infra/compose/dev.env`](../../infra/compose/dev.env) are public development values. The one of
+  `payments` is trusted in the `local` and `ci` profiles only.
+- Outside `local` and `ci` the start fails on any committed development key. In every profile it fails when two callers
+  share one key.
+- In tests, [`TestTokens`](src/test/java/dev/atlas/ledger/integration/TestTokens.java) mints tokens:
+  `TestTokens.from("payments").marketplace(shop).sign()`, or `asTheRightCaller()` on a stub.
 
 ## How an entry is posted
 
@@ -140,6 +174,10 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 
 | Name | Needed by | Meaning |
 |---|---|---|
+| `ATLAS_PROFILE` | Service | `local`, `ci` or `kind` |
+| `LEDGER_EDGE_API_PUBLIC_KEY` | Service | Ed25519 public key of `edge-api`, base64 of the DER form |
+| `LEDGER_PAYMENTS_DEV_PUBLIC_KEY` | Service, optional | The development key of `payments`. Ignored outside `local` and `ci` |
+| `LEDGER_RECON_PUBLIC_KEY` | Service, optional | Public key of `recon` |
 | `LEDGER_DB_URL` | Both | JDBC URL, for example `jdbc:postgresql://localhost:5432/ledger` |
 | `LEDGER_DB_USER` | Service | `ledger_platform` |
 | `LEDGER_DB_PASSWORD` | Service | Its password |
@@ -148,6 +186,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `LEDGER_DB_MIGRATOR_USER` | Migration step | `ledger_migrator` |
 | `LEDGER_DB_MIGRATOR_PASSWORD` | Migration step | Its password |
 | `LEDGER_DB_POOL_SIZE` | Service, optional | Connections of `ledger_platform`. Default 7 |
+| `LEDGER_DB_CONNECTION_WAIT_MS` | Service, optional | How long a call waits for a connection before it is turned away. Default 250 |
 | `LEDGER_DB_TENANT_POOL_SIZE` | Service, optional | Connections of `ledger_tenant`. Default 2 |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
 | `LEDGER_OPS_PORT` | Service, optional | Default 8081 |

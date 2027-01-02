@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -15,6 +20,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/icrona/atlas/services/edge-api/internal/config"
@@ -41,6 +47,9 @@ func (s *ledgerServer) GetBalance(ctx context.Context, req *ledgerv1.GetBalanceR
 	if s.seen != nil {
 		s.seen(ctx)
 	}
+	if err := checkToken(ctx); err != nil {
+		return nil, status.Error(codes.Unauthenticated, err.Error())
+	}
 	if s.gate != nil {
 		s.arrived <- struct{}{}
 		select {
@@ -57,6 +66,28 @@ func (s *ledgerServer) GetBalance(ctx context.Context, req *ledgerv1.GetBalanceR
 		Type:      "BANK_SAFEGUARDING",
 		Balance:   &ledgerv1.Money{AmountMinor: 0, Currency: "SGD"},
 	}, nil
+}
+
+var publicKey, privateKey, _ = ed25519.GenerateKey(nil)
+
+// checkToken wants one bearer token, signed with the key edge-api was given. What the claims must say is tested where
+// they are written, and by the ledger.
+func checkToken(ctx context.Context) error {
+	md, _ := metadata.FromIncomingContext(ctx)
+	values := md.Get("authorization")
+	if len(values) != 1 {
+		return fmt.Errorf("%d authorization values", len(values))
+	}
+	token, bearer := strings.CutPrefix(values[0], "Bearer ")
+	parts := strings.Split(token, ".")
+	if !bearer || len(parts) != 3 {
+		return errors.New("no bearer token")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || !ed25519.Verify(publicKey, []byte(parts[0]+"."+parts[1]), signature) {
+		return errors.New("bad signature")
+	}
+	return nil
 }
 
 func listener(t *testing.T) net.Listener {
@@ -98,7 +129,7 @@ func startProfile(ctx context.Context, t *testing.T, profile config.Profile, led
 		ops:  "http://" + opsListener.Addr().String(),
 		done: make(chan error, 1),
 	}
-	cfg := config.Config{Profile: profile, LedgerAddr: ledgerAddr}
+	cfg := config.Config{Profile: profile, LedgerAddr: ledgerAddr, TokenKey: privateKey}
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	finished := make(chan struct{})
 	go func() {

@@ -37,6 +37,11 @@ public final class PostEntryService implements PostEntry {
 
     @Override
     public PostResult post(Caller caller, JournalEntry entry) {
+        // A marketplace's token posts that marketplace's entries only. An entry on platform accounts alone names no
+        // marketplace, so it needs platform scope (architecture, section 3.2).
+        if (caller.marketplaceId().isPresent() && !caller.marketplaceId().equals(entry.marketplaceId())) {
+            throw new RequestRefusedException(Reason.FORBIDDEN, "The entry is not of the token's marketplace");
+        }
         var traceparent = traces.traceparent();
         try {
             return units.execute(session -> post(session, caller, entry, traceparent));

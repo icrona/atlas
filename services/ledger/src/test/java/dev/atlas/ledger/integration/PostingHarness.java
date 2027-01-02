@@ -28,6 +28,7 @@ import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +41,7 @@ import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The ledger on its own database, called over gRPC as {@code payments} calls it. The database clock can be moved, and the
+ * The ledger on its own database, called over gRPC with a token of {@code payments} for a command and of {@code edge-api} for a query. The database clock can be moved, and the
  * {@code traceparent} of a call becomes the current span, which is what the Java agent does in the image.
  */
 final class PostingHarness implements AutoCloseable {
@@ -55,7 +56,7 @@ final class PostingHarness implements AutoCloseable {
     private final ManagedChannel channel;
     private final LedgerServiceBlockingStub stub;
 
-    private PostingHarness(int connections) {
+    private PostingHarness(int connections, String... settings) {
         database = LedgerUnderTest.startDatabase();
         LedgerUnderTest.migrate(database);
         // Before the service opens a connection, so that every session of the platform role has the search path.
@@ -63,12 +64,14 @@ final class PostingHarness implements AutoCloseable {
         ApplicationContextInitializer<GenericApplicationContext> beans = context -> {
             context.registerBean(TraceparentInterceptor.class);
         };
-        ledger = LedgerUnderTest.serve(database, List.of("--LEDGER_DB_POOL_SIZE=" + connections), beans);
+        var all = new ArrayList<>(List.of(settings));
+        all.add("--LEDGER_DB_POOL_SIZE=" + connections);
+        ledger = LedgerUnderTest.serve(database, all, beans);
         channel = LedgerUnderTest.channel(ledger);
         var headers = new Metadata();
         headers.put(TraceparentInterceptor.HEADER, TRACEPARENT);
         stub = LedgerServiceGrpc.newBlockingStub(channel)
-                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers), TestTokens.asTheRightCaller());
     }
 
     // More connections than any test has threads, so that the calls of a concurrency test meet in the database and
@@ -77,8 +80,16 @@ final class PostingHarness implements AutoCloseable {
         return new PostingHarness(40);
     }
 
+    static PostingHarness startWith(String... settings) {
+        return new PostingHarness(40, settings);
+    }
+
     static PostingHarness startWithConnections(int connections) {
         return new PostingHarness(connections);
+    }
+
+    static PostingHarness startWithConnections(int connections, Duration connectionWait) {
+        return new PostingHarness(connections, "--LEDGER_DB_CONNECTION_WAIT_MS=" + connectionWait.toMillis());
     }
 
     @Override
@@ -90,6 +101,12 @@ final class PostingHarness implements AutoCloseable {
 
     LedgerServiceBlockingStub stub() {
         return stub.withDeadlineAfter(60, TimeUnit.SECONDS);
+    }
+
+    /** A stub that sends this token and nothing of its own, or no token at all for {@code null}. */
+    LedgerServiceBlockingStub stubWith(String token) {
+        var bare = LedgerServiceGrpc.newBlockingStub(channel).withDeadlineAfter(60, TimeUnit.SECONDS);
+        return token == null ? bare : bare.withInterceptors(TestTokens.bearer(token));
     }
 
     String open(UUID marketplace, String type) {
