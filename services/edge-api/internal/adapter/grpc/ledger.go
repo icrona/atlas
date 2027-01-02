@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
@@ -27,12 +28,18 @@ type Ledger struct {
 
 // Dial prepares the connection. It does not wait for the ledger: edge-api can start before it.
 func Dial(addr string) (*Ledger, error) {
-	// A ledger that comes back is found within about 2 seconds, not after gRPC's default of up to 2 minutes.
+	return dial(addr, net.DefaultResolver.LookupHost)
+}
+
+func dial(addr string, lookup lookupFunc) (*Ledger, error) {
+	// A ledger that comes back is found within a few seconds, not after gRPC's default of up to 2 minutes: this caps
+	// the wait between connection attempts, and the resolver (resolver.go) does the same for the name lookup.
 	reconnect := backoff.DefaultConfig
 	reconnect.BaseDelay = 200 * time.Millisecond
 	reconnect.MaxDelay = 2 * time.Second
 
-	conn, err := grpc.NewClient("dns:///"+addr,
+	conn, err := grpc.NewClient(scheme+":///"+addr,
+		grpc.WithResolvers(resolverBuilder{lookup: lookup}),
 		// Plaintext inside the network. Internal tokens arrive in milestone 2.
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		// A client span for each call, and the trace context in its metadata, so that the ledger continues the trace.

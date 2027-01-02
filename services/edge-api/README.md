@@ -7,6 +7,8 @@ from [`ledger`](../ledger/README.md) over gRPC.
 
 - The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
 - The call to `ledger` has a deadline of 3 seconds.
+- The ledger's name is looked up every 2 seconds, so a ledger that is back after a long outage is found within a few
+  seconds.
 - Errors are `application/problem+json`. A caller branches on `code`.
 - Every answer of the API port has the header `X-Trace-Id`: the trace id of the request, 32 hex digits. `trace_id` in
   an error body has the same value.
