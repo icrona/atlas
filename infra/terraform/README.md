@@ -32,10 +32,10 @@ Docker with the Compose plugin, `make`, and a free LocalStack token of your own
 
 | File | Resources |
 |---|---|
-| `kms.tf` | Keys `alias/atlas-statements`, `alias/atlas-secrets` and `alias/atlas-api-secrets` |
+| `kms.tf` | Keys `alias/atlas-statements` and `alias/atlas-secrets` |
 | `statements.tf` | Bucket `atlas-statements`: default encryption under its key, public access blocked, versioning. Queue `atlas-statements` and its dead-letter queue (after 3 receives). The notification from the bucket to the queue, and the queue policy that allows it. |
 | `secrets.tf` | Secret `atlas/bank/statement-signing-secret`, encrypted under its key |
-| `edge.tf` | Secrets `atlas/edge-api/token-signing-key` and `atlas/bank/api-signing-secret` |
+| `edge.tf` | Key `alias/atlas-api-secrets`. Secrets `atlas/edge-api/token-signing-key` and `atlas/bank/api-signing-secret` |
 
 Every resource that can carry tags has `project`, `environment` and `managed-by`, from the provider's default tags.
 
