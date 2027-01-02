@@ -711,6 +711,7 @@ declined stays declined under that payout id, even if money arrives later. The m
 - The expected net stops a correction that was decided on old facts, for example a second correction of one movement.
 - An entry is reversed at most once. A restore records the reference again, so the net alone does not stop a second
   reversal of the first recording. The ledger refuses it as `VALIDATION_FAILED`.
+- Only a reversal points at an entry. The ledger refuses the pointer on any other kind as `VALIDATION_FAILED`.
 - A correction never expects a net of zero: there is nothing to correct. It is refused as `VALIDATION_FAILED`.
 - This is the ledger's second line of defence behind `payments`.
 

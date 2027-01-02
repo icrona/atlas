@@ -143,6 +143,9 @@ Run on 2027-01-02 on `origin/main`'s code (commit `febcc87`), from an empty stac
 `payin`, `payin-reverse`, `credit-restore`, then a second `payin-reverse` of the first pay-in was accepted. The ledger
 now refuses the last step (`ReversedOnceTest`).
 
+Still to do: V9's backfill must run again in a later migration, after the old build is gone and before a product flow can
+reach a reversal (milestone 4).
+
 ## Deviations from the brief
 
 The brief was changed in the same pull requests where the code needed it. Against the brief as first written:
@@ -181,6 +184,9 @@ The brief was changed in the same pull requests where the code needed it. Agains
 - The Gradle distribution is downloaded during an image build with a 10 s connect timeout and no retry. It timed out
   in local builds.
 - No deadlock counter or alert ([action items](../postmortems/2027-01-02-reversed-lock-order.md#action-items)).
+- Open question, to settle before milestone 4: the recording of a restore can be reversed under a second key, although a
+  reversal can happen once for a bank reference. The review's proposal: a reversal's key must equal
+  `{kind}:{bank reference}`.
 
 ## Deliberately not in milestone 2
 

@@ -283,6 +283,9 @@ Rolling back means redeploying the previous image tag. Expand, migrate, contract
 runs against the current schema. It is also ready there, because [readiness](#health-checks) asks for a schema at or
 above the lowest version the image needs, not an equal one.
 
+One limit: a build from before `reversed_entries` (V9) does not write that table. A later migration must run V9's backfill
+again after that build is gone, and before a product flow can reach a reversal (milestone 4).
+
 ### Event schema changes
 
 - Within a topic version, changes only add. The breaking-change check enforces this.
