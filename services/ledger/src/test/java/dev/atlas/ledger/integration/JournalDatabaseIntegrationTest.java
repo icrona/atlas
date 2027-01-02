@@ -243,6 +243,23 @@ class JournalDatabaseIntegrationTest {
         }
     }
 
+    @Test
+    void aPostingCannotNameAnotherMarketplaceThanItsEntrys() throws SQLException {
+        var posting = "INSERT INTO ledger.postings (entry_id, id, marketplace_id, account_id, side, amount_minor,"
+                + " currency) VALUES (?, ?, ?, ?, 'DEBIT', 1, 'SGD')";
+        try (var connection = platform();
+                var statement = connection.prepareStatement(posting)) {
+            statement.setObject(2, idIn(THIS_MONTH));
+            statement.setObject(4, ACCOUNT_A);
+            // An entry of another marketplace, then an entry of none.
+            for (var entry : List.of(ENTRY_A, PLATFORM_ENTRY)) {
+                statement.setObject(1, entry);
+                statement.setObject(3, MARKETPLACE_B);
+                assertThatThrownBy(statement::executeUpdate).hasMessageContaining("postings_entry_marketplace_fkey");
+            }
+        }
+    }
+
     // The leader's job, which runs as the platform role.
     @Test
     void thePlatformRoleCanCreateAMonthAheadAndCallAgain() throws SQLException {

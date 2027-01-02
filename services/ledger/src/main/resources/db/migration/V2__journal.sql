@@ -23,14 +23,15 @@ CREATE TABLE ledger.journal_entries (
     effective_at      TIMESTAMP WITH TIME ZONE NOT NULL,
     created_at        TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT journal_entries_pkey PRIMARY KEY (id),
+    -- A tenant's pages of entries, in id order. The postings reference it too.
+    CONSTRAINT journal_entries_marketplace_key UNIQUE (marketplace_id, id),
     CONSTRAINT journal_entries_reverses_fkey FOREIGN KEY (reverses_entry_id) REFERENCES ledger.journal_entries (id)
 ) /* [jooq ignore start] */ PARTITION BY RANGE (id) /* [jooq ignore stop] */;
 
--- A tenant's pages of entries, in id order.
-CREATE INDEX journal_entries_marketplace_idx ON ledger.journal_entries (marketplace_id, id);
-
 -- marketplace_id repeats the entry's, so that the row-level security policy is one comparison on the row itself, with
--- no join to the entry. Whoever inserts a posting copies it from the entry.
+-- no join to the entry. Whoever inserts a posting copies it from the entry. The second foreign key refuses any other
+-- marketplace. It checks nothing when the posting's is null, so a posting of a marketplace's entry that leaves it out
+-- is still accepted: the posting code must set it.
 CREATE TABLE ledger.postings (
     entry_id       UUID    NOT NULL,
     id             UUID    NOT NULL,
@@ -41,6 +42,8 @@ CREATE TABLE ledger.postings (
     currency       CHAR(3) NOT NULL,
     CONSTRAINT postings_pkey PRIMARY KEY (entry_id, id),
     CONSTRAINT postings_entry_fkey FOREIGN KEY (entry_id) REFERENCES ledger.journal_entries (id),
+    CONSTRAINT postings_entry_marketplace_fkey FOREIGN KEY (marketplace_id, entry_id)
+        REFERENCES ledger.journal_entries (marketplace_id, id),
     CONSTRAINT postings_account_fkey FOREIGN KEY (account_id) REFERENCES ledger.accounts (id)
 ) /* [jooq ignore start] */ PARTITION BY RANGE (entry_id) /* [jooq ignore stop] */;
 
