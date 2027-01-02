@@ -3,7 +3,6 @@ package dev.atlas.ledger.integration;
 import static dev.atlas.ledger.integration.PostingHarness.payin;
 import static dev.atlas.ledger.integration.RelayUnderTest.header;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -27,10 +26,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Handler;
@@ -99,10 +101,13 @@ class OutboxRelayAcceptanceTest {
         harness.close();
     }
 
+    // Killed once the broker has acknowledged: a relay that marked without waiting fails the count at the mark.
     @Test
     void acceptance14_slice3_aRelayKilledAfterThePublishAndBeforeTheMarkPublishesTheSameEventsAgain() {
         post(20);
         var events = events();
+        var acknowledged = new AtomicInteger();
+        var acknowledgedAtTheMark = new CopyOnWriteArrayList<Integer>();
         var killed = new OutboxTable() {
             @Override
             public List<OutboxRow> take(int limit) {
@@ -111,12 +116,15 @@ class OutboxRelayAcceptanceTest {
 
             @Override
             public void markPublished(List<UUID> eventIds) {
+                acknowledgedAtTheMark.add(acknowledged.get());
                 throw new IllegalStateException("killed after the acknowledgements, before the mark");
             }
         };
-        try (var first = relay(killed)) {
-            assertThatThrownBy(first::relayOnce).hasMessageContaining("killed");
+        // Closed without another pass: it never tries its mark again.
+        try (var first = relay(killed, lead(() -> true), () -> counting(acknowledged), new TestTelemetry())) {
+            assertThat(first.relayOnce()).isEqualTo(OutboxRelay.Pass.RETRY);
         }
+        assertThat(acknowledgedAtTheMark).containsExactly(20);
         assertThat(unpublished()).isEqualTo(20);
 
         try (var second = relay(table())) {
@@ -410,6 +418,46 @@ class OutboxRelayAcceptanceTest {
                 return super.send(record);
             }
         };
+    }
+
+    /** A producer whose send is done only once somebody has waited for it, and which counts those. */
+    private static Producer<String, byte[]> counting(AtomicInteger acknowledged) {
+        var settings = Map.<String, Object>of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                kafka.getBootstrapServers(),
+                ProducerConfig.ACKS_CONFIG,
+                "all");
+        return new KafkaProducer<>(settings, new StringSerializer(), new ByteArraySerializer()) {
+            @Override
+            public Future<RecordMetadata> send(ProducerRecord<String, byte[]> record) {
+                var sent = super.send(record);
+                return new FutureTask<>(sent::get) {
+                    @Override
+                    public RecordMetadata get() throws InterruptedException, ExecutionException {
+                        run();
+                        var metadata = super.get();
+                        acknowledged.incrementAndGet();
+                        return metadata;
+                    }
+                };
+            }
+        };
+    }
+
+    // A take that waits for the mark of another session must not hand out what that mark published.
+    @Test
+    void slice3_aTakeThatWaitsForAMarkDoesNotReturnThePublishedRows() throws Exception {
+        post(3);
+        try (var other = harness.connect(LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD);
+                var statement = other.createStatement()) {
+            other.setAutoCommit(false);
+            statement.executeUpdate("UPDATE ledger.outbox SET published_at = clock_timestamp()");
+            var taken = CompletableFuture.supplyAsync(() -> table().take(100));
+            harness.awaitALockWait();
+            other.commit();
+
+            assertThat(taken.get(30, TimeUnit.SECONDS)).isEmpty();
+        }
     }
 
     private PostgresLeaderLocks locks(String name) {

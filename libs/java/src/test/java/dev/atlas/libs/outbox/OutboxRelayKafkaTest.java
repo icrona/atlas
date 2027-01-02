@@ -96,6 +96,25 @@ class OutboxRelayKafkaTest {
         }
     }
 
+    // Both records go to one partition in one pass. The producer splits a batch that is too large by itself, so this
+    // pins the outcome against a real broker; the unit tests pin the switch to one row at a time.
+    @Test
+    void aRecordTooLargeForTheTopicBehindANormalOneIsFoundAndStopsTheRelay() throws Exception {
+        var topic = create(1, Map.of("max.message.bytes", "2000"));
+        var table = new Table();
+        table.add("a", "first");
+        table.add("b", "x".repeat(10_000));
+        try (var relay = relay(topic, table)) {
+            var pass = relay.relayOnce();
+            for (int i = 0; i < 3 && pass != OutboxRelay.Pass.STUCK; i++) {
+                pass = relay.relayOnce();
+            }
+
+            assertThat(pass).isEqualTo(OutboxRelay.Pass.STUCK);
+            assertThat(table.published()).isEqualTo(1);
+        }
+    }
+
     private static OutboxRelay relay(String topic, Table table) {
         return new OutboxRelay(
                 new OutboxRelay.Settings(topic, Duration.ofMillis(100), "relay"),
@@ -107,10 +126,15 @@ class OutboxRelayKafkaTest {
     }
 
     private static String create(Map<String, String> settings) throws InterruptedException, ExecutionException {
+        return create(6, settings);
+    }
+
+    private static String create(int partitions, Map<String, String> settings)
+            throws InterruptedException, ExecutionException {
         var topic = "topic-" + UUID.randomUUID();
         try (var admin =
                 Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic(topic, 6, (short) 1).configs(settings)))
+            admin.createTopics(List.of(new NewTopic(topic, partitions, (short) 1).configs(settings)))
                     .all()
                     .get();
         }

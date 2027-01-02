@@ -44,7 +44,7 @@ public final class OutboxRelay implements AutoCloseable {
 
     static final int BATCH = 100;
 
-    private static final Duration IDLE_WAIT = Duration.ofMillis(200);
+    static final Duration IDLE_WAIT = Duration.ofMillis(200);
     // The wait after a broker or database error doubles between these.
     private static final Duration FIRST_RETRY = Duration.ofMillis(200);
     private static final Duration LONGEST_RETRY = Duration.ofSeconds(5);
@@ -89,12 +89,14 @@ public final class OutboxRelay implements AutoCloseable {
     private final CountDownLatch stopping = new CountDownLatch(1);
     private Thread thread;
     private Producer<String, byte[]> producer;
-    // After a row that can never be sent, each row waits for the one before, so that nothing behind it goes out.
+    // After a failure, until a pass succeeds: each row waits for the one before, so that nothing behind it goes out.
     private boolean oneByOne;
     private boolean leading;
     private boolean leadUnknown;
-    // For the gauge, which another thread reads.
-    private volatile boolean reporting;
+    // Acknowledged by the broker and not yet marked. Only their mark is tried again: they are never sent again.
+    private final List<UUID> unmarked = new ArrayList<>();
+    // For the gauge, which another thread reads. With neither, the age is not known.
+    private volatile boolean idle;
     private volatile Instant oldest;
 
     public OutboxRelay(
@@ -110,14 +112,15 @@ public final class OutboxRelay implements AutoCloseable {
         this.producers = producers;
         this.lead = lead;
         this.age = meter.gaugeBuilder("atlas_outbox_oldest_unpublished_age_seconds")
-                .setDescription("Age of the oldest unpublished outbox row; 0 when there is none. The leader only.")
+                .setDescription(
+                        "Age of the oldest outbox row taken to be published; 0 when there is none. The leader only.")
                 .ofLongs()
                 .buildWithCallback(measurement -> {
                     var written = oldest;
                     if (written != null) {
                         measurement.record(Math.max(
                                 0, Duration.between(written, Instant.now()).toSeconds()));
-                    } else if (reporting) {
+                    } else if (idle) {
                         measurement.record(0);
                     }
                 });
@@ -202,8 +205,8 @@ public final class OutboxRelay implements AutoCloseable {
         }
         if (now != leading) {
             leading = now;
-            reporting = now;
             if (!now) {
+                idle = false;
                 oldest = null;
                 // Another instance publishes now: nothing this one still holds may follow it.
                 closeProducer(Duration.ZERO);
@@ -217,46 +220,79 @@ public final class OutboxRelay implements AutoCloseable {
     }
 
     /**
-     * One pass: takes a batch, sends it and marks what was acknowledged. It does not ask for the lead: {@link #start()}
-     * does that before each pass. Tests call it to step the relay by hand.
+     * One pass: takes a batch, sends it and marks what was acknowledged. The caller has asked for the lead: {@link
+     * #start()} does that before each pass, and a pass asks again between the waits inside a batch. A mark that failed is
+     * tried again before anything else is taken. Tests call this to step the relay by hand.
      */
     public Pass relayOnce() {
+        if (!markAcknowledged()) {
+            return Pass.RETRY;
+        }
         var rows = table.take(BATCH);
         if (rows.isEmpty()) {
             oldest = null;
+            idle = true;
             return Pass.IDLE;
         }
+        idle = false;
         oldest = rows.getFirst().writtenAt();
         var published = new ArrayList<UUID>(rows.size());
         var failure = publish(rows, published);
         if (failure != null) {
             // Before the mark: sends still waiting in the producer must not go out after this pass has ended.
             closeProducer(Duration.ZERO);
+            // A broker can refuse one record of a batch and fail the others with it, with an error that says nothing
+            // about which. One at a time, the row at fault fails alone.
+            oneByOne = true;
         }
-        if (!published.isEmpty()) {
-            table.markPublished(published);
-        }
+        unmarked.addAll(published);
+        boolean marked = markAcknowledged();
         if (failure == null) {
+            // Fewer than taken without a failure: the lead was lost between two rows.
+            if (published.size() < rows.size()) {
+                return Pass.RETRY;
+            }
             oneByOne = false;
-            oldest = null;
-            return Pass.PUBLISHED;
+            return marked ? Pass.PUBLISHED : Pass.RETRY;
         }
-        oldest = failure.row().writtenAt();
+        if (marked) {
+            oldest = failure.row().writtenAt();
+        }
         var event =
                 "event " + failure.row().eventId() + " at seq " + failure.row().seq();
         if (failure.permanent()) {
-            oneByOne = true;
             log.log(
                     Level.ERROR,
                     "The outbox relay is stopped: the " + event + " can never be sent, and no event after it is sent",
                     failure.cause());
-            return Pass.STUCK;
+            return marked ? Pass.STUCK : Pass.RETRY;
         }
         log.log(Level.WARNING, "Could not send the " + event + "; the relay tries again", failure.cause());
         return Pass.RETRY;
     }
 
-    /** Sends the rows and adds the ids of those before the first failure to {@code published}. */
+    // The database may be too busy to take the mark while the rows are already out, so a failed mark is kept.
+    private boolean markAcknowledged() {
+        if (unmarked.isEmpty()) {
+            return true;
+        }
+        try {
+            table.markPublished(List.copyOf(unmarked));
+        } catch (RuntimeException e) {
+            log.log(
+                    Level.WARNING,
+                    "Could not mark " + unmarked.size() + " published events; the mark is tried again",
+                    e);
+            return false;
+        }
+        unmarked.clear();
+        return true;
+    }
+
+    /**
+     * Sends the rows and adds the ids of those before the first failure to {@code published}. It stops without a failure
+     * when the lead is lost.
+     */
     private Failure publish(List<OutboxRow> rows, List<UUID> published) {
         var sent = new ArrayList<Sent>(rows.size());
         var keys = new HashSet<String>();
@@ -276,6 +312,10 @@ public final class OutboxRelay implements AutoCloseable {
                 var earlier = acknowledged(sent, published);
                 if (earlier != null) {
                     return earlier;
+                }
+                // The wait can be long, and another instance may lead by now.
+                if (!leads()) {
+                    return null;
                 }
                 keys.clear();
                 keys.add(envelope.key());

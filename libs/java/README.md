@@ -19,17 +19,22 @@ What it does is in [the system design](../../docs/04-system-design.md#the-outbox
 - It sends them in order. A second event of one key waits for the first to be acknowledged.
 - It marks only the rows before the first one that failed. Then it closes the producer, so nothing it still held goes
   out later.
+- A mark that fails is tried again before the next rows are taken. Acknowledged rows are not sent again by the same
+  instance.
+- After any failure, each row waits for the one before, until a pass succeeds. A broker can fail a whole batch for one
+  record, and this finds the record.
 - The producer is idempotent and waits for all in-sync copies. With nothing to send, it waits 200 ms.
 - Broker and database errors are retried for ever, from 200 ms doubling to 5 seconds.
 - A row that can never be sent stops the relay at that row, with an `ERROR` line: too large, refused as invalid, or one
-  the service cannot read. It is tried again, doubling to 1 minute. After it, each row waits for the one before.
+  the service cannot read. It is tried again, doubling to 1 minute.
   - The producer refuses a record above its own limit of 1 MB at once, so nothing behind it goes out.
   - When only the broker refuses it (a lower limit on the topic), rows of other keys behind it may go out once, in the
     first pass. They are not marked.
 - Each record has the headers `atlas-event-id`, `atlas-event-type` and `traceparent`. The row's stored trace is current
   while the record is sent, so the Java agent's own `traceparent` continues it. The agent writes the id of its own
   publish span there.
-- It runs on the leader only. An instance that does not lead asks again later.
+- It runs on the leader only. An instance that does not lead asks again later. The leader asks again before each further
+  wait inside a batch.
 
 ## Rules
 

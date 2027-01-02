@@ -64,6 +64,9 @@ final class JooqOutbox {
                     .update(OUTBOX)
                     .set(OUTBOX.TAKEN_AT, field("clock_timestamp()", OffsetDateTime.class))
                     .where(OUTBOX.EVENT_ID.in(unpublished))
+                    // Asked again of the row itself: after a wait for a mark that was being committed, only this
+                    // condition is checked anew.
+                    .and(OUTBOX.PUBLISHED_AT.isNull())
                     .returningResult(OUTBOX.EVENT_ID, OUTBOX.SEQ, OUTBOX.PAYLOAD, OUTBOX.TRACE_CONTEXT)
                     .fetch()
                     .stream()

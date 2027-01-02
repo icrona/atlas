@@ -26,6 +26,7 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.kafka)
+    testImplementation(libs.opentelemetry.sdk.testing)
     testImplementation(libs.postgresql)
     testRuntimeOnly(libs.junit.launcher)
 }
