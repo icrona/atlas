@@ -6,6 +6,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.ledger.adapter.in.grpc.LedgerGrpcService;
 import dev.atlas.ledger.adapter.in.ops.OpsServer;
+import dev.atlas.ledger.adapter.out.postgres.ConnectionEviction;
 import dev.atlas.ledger.adapter.out.postgres.JooqPlatformUnitOfWork;
 import dev.atlas.ledger.adapter.out.postgres.JooqSchemaVersion;
 import dev.atlas.ledger.adapter.out.postgres.JooqTenantUnitOfWork;
@@ -74,6 +75,11 @@ class LedgerConfig {
         config.setJdbcUrl(url);
         config.setUsername(user);
         config.setPassword(password);
+        // The locking in a posting relies on it: a statement sees what committed before it began.
+        // Run on every new connection. Hikari's own isolation setting is skipped when it matches what the first
+        // connection had, so it would not hold if the database's default changed afterwards.
+        config.setConnectionInitSql("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED");
+        config.setExceptionOverride(new ConnectionEviction());
         config.addDataSourceProperty("connectTimeout", "2");
         config.addDataSourceProperty("socketTimeout", "10");
         config.addDataSourceProperty("tcpKeepAlive", "true");

@@ -39,9 +39,12 @@ final class JooqBankMovementRepository implements BankMovementRepository {
 
     @Override
     public void save(BankMovement movement) {
-        sql.update(BANK_MOVEMENTS)
+        int updated = sql.update(BANK_MOVEMENTS)
                 .set(BANK_MOVEMENTS.NET_MINOR, movement.netMinor())
                 .where(BANK_MOVEMENTS.BANK_REFERENCE.eq(movement.bankReference()))
                 .execute();
+        if (updated != 1) {
+            throw new IllegalStateException("The net of a bank reference was not updated exactly once");
+        }
     }
 }

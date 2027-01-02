@@ -16,6 +16,7 @@ import dev.atlas.ledger.domain.Owner;
 import dev.atlas.ledger.domain.Side;
 import dev.atlas.ledger.domain.TrialBalance;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
@@ -58,13 +59,17 @@ final class JooqAccountRepository implements AccountRepository {
 
     @Override
     public void updateBalances(List<Account> accounts) {
-        sql.batch(accounts.stream()
+        var updated = sql.batch(accounts.stream()
                         .map(account -> sql.update(ACCOUNTS)
                                 .set(ACCOUNTS.BALANCE_MINOR, account.balance().amountMinor())
                                 .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
                                 .where(ACCOUNTS.ID.eq(account.id().value())))
                         .toList())
                 .execute();
+        // Anything else means a balance is not what the entry says. Thrown, so that nothing of the entry stays.
+        if (Arrays.stream(updated).anyMatch(count -> count != 1)) {
+            throw new IllegalStateException("A balance update did not change exactly one account");
+        }
     }
 
     @Override

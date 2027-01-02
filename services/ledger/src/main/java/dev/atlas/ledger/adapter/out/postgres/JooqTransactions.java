@@ -108,10 +108,15 @@ final class JooqTransactions {
         if ("23514".equals(state) && message.contains("no partition of relation")) {
             return new MissingPartitionException(e);
         }
-        // Class 08 is a connection failure, class 57 a server that is stopping. An end that is not clear, at COMMIT
-        // too, is an unknown outcome: the caller repeats with the same key.
+        // Class 08 is a connection failure, class 57 a server that is stopping. 25P03: the server ended a session that
+        // sat idle in its transaction. 25006: the transaction is read-only, as on a server that is no longer the
+        // primary. 53300: the server has no connection left. An end that is not clear, at COMMIT too, is an unknown
+        // outcome: the caller repeats with the same key.
         if (cause instanceof SQLTransientException
-                || (state != null && (state.startsWith("08") || state.startsWith("57")))) {
+                || (state != null
+                        && (state.startsWith("08")
+                                || state.startsWith("57")
+                                || List.of("25P03", "25006", "53300").contains(state)))) {
             return new LedgerStoreUnavailableException(e);
         }
         return e;

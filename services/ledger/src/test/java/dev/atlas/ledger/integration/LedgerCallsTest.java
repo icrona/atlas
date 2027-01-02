@@ -12,24 +12,31 @@ import static dev.atlas.ledger.integration.PostingHarness.reference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.contracts.ledger.v1.Entry;
 import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
 import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.LedgerStoreUnavailableException;
 import dev.atlas.ledger.application.ListEntries;
 import dev.atlas.ledger.application.RecordedEntry;
 import dev.atlas.ledger.application.RequestRefusedException;
+import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.Caller;
 import dev.atlas.ledger.domain.MarketplaceId;
 import io.grpc.Status;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -54,7 +61,16 @@ class LedgerCallsTest {
             statement.execute("CREATE FUNCTION ledger.test_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
                     + " IF NEW.reference = 'slow' THEN PERFORM pg_sleep(8); END IF;"
                     + " IF NEW.reference = 'lost' THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF;"
+                    + " IF NEW.reference = 'readonly' THEN PERFORM set_config('transaction_read_only', 'on', true);"
+                    + " END IF;"
                     + " RETURN NEW; END $$");
+            // An update that silently changes no row.
+            statement.execute("CREATE FUNCTION ledger.test_skip() RETURNS trigger LANGUAGE plpgsql"
+                    + " AS $$ BEGIN RETURN NULL; END $$");
+            statement.execute("CREATE TRIGGER test_frozen BEFORE UPDATE ON ledger.accounts"
+                    + " FOR EACH ROW WHEN (OLD.owner_ref = 'frozen') EXECUTE FUNCTION ledger.test_skip()");
+            statement.execute("CREATE TRIGGER test_stuck BEFORE UPDATE ON ledger.bank_movements"
+                    + " FOR EACH ROW WHEN (OLD.bank_reference LIKE 'stuck-%') EXECUTE FUNCTION ledger.test_skip()");
             statement.execute("CREATE TRIGGER test_fault BEFORE INSERT ON ledger.journal_entries"
                     + " FOR EACH ROW EXECUTE FUNCTION ledger.test_fault()");
         }
@@ -274,6 +290,105 @@ class LedgerCallsTest {
         assertFails(() -> harness.post(slow), Status.Code.ABORTED, "RESOURCE_BUSY");
 
         assertThat(harness.written()).isEqualTo(before);
+    }
+
+    @Test
+    void aReadOnlyTransactionIsUnavailableAndItsConnectionIsDropped() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var readOnly = payin(shop, seller, 1, reference()).toBuilder()
+                .setReference("readonly")
+                .build();
+        var before = harness.written();
+        var sessions = platformSessions();
+
+        var failure = failureOf(() -> harness.post(readOnly));
+
+        assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+        assertThat(harness.written()).isEqualTo(before);
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (platformSessions().containsAll(sessions)) {
+            assertThat(System.nanoTime()).as("a session was closed in time").isLessThan(deadline);
+            Thread.sleep(100);
+        }
+        harness.entry(payin(shop, seller, 1, reference()));
+    }
+
+    @Test
+    void anUpdateOfABalanceThatChangesNoRowRollsEverythingBack() {
+        var frozen = harness.stub()
+                .openAccount(opening("account:" + UUID.randomUUID(), shop, "SELLER_PENDING").toBuilder()
+                        .setOwnerRef("frozen")
+                        .build())
+                .getAccountId();
+        var request = payin(shop, frozen, 1, reference());
+        var before = harness.written();
+
+        assertThat(failureOf(() -> harness.post(request)).getStatus().getCode()).isEqualTo(Status.Code.INTERNAL);
+        assertThat(harness.written()).isEqualTo(before);
+    }
+
+    @Test
+    void anUpdateOfABankNetThatChangesNoRowRollsEverythingBack() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var request = payin(shop, seller, 1, "stuck-" + reference());
+        var before = harness.written();
+
+        assertThat(failureOf(() -> harness.post(request)).getStatus().getCode()).isEqualTo(Status.Code.INTERNAL);
+        assertThat(harness.written()).isEqualTo(before);
+    }
+
+    // The server ends the session after the role's 10 seconds of idleness.
+    @Test
+    void aSessionLeftIdleInItsTransactionIsUnavailable() {
+        var units = harness.ledger.getBean(PlatformUnitOfWork.class);
+
+        assertThatThrownBy(() -> units.execute(session -> {
+                    session.now();
+                    sleep(11_000);
+                    return session.now();
+                }))
+                .isInstanceOf(LedgerStoreUnavailableException.class);
+    }
+
+    // The database's default is changed, so that it is the pool that sets the level.
+    @Test
+    void theServiceUsesReadCommittedWhateverTheDatabaseDefaultsTo() throws SQLException {
+        var pool = harness.ledger.getBean("platformDataSource", HikariDataSource.class);
+        try (var connection = harness.connect(harness.database.getUsername(), harness.database.getPassword());
+                var statement = connection.createStatement()) {
+            statement.execute("ALTER ROLE ledger_platform SET default_transaction_isolation = 'serializable'");
+            try {
+                // Every connection is made again, under the new default.
+                pool.getHikariPoolMXBean().softEvictConnections();
+                try (var pooled = pool.getConnection()) {
+                    assertThat(pooled.getTransactionIsolation()).isEqualTo(Connection.TRANSACTION_READ_COMMITTED);
+                }
+            } finally {
+                statement.execute("ALTER ROLE ledger_platform RESET default_transaction_isolation");
+            }
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Set<Long> platformSessions() throws SQLException {
+        var sessions = new HashSet<Long>();
+        try (var connection = harness.connect(harness.database.getUsername(), harness.database.getPassword());
+                var statement = connection.createStatement();
+                var rows =
+                        statement.executeQuery("SELECT pid FROM pg_stat_activity WHERE usename = 'ledger_platform'")) {
+            while (rows.next()) {
+                sessions.add(rows.getLong(1));
+            }
+        }
+        return sessions;
     }
 
     @Test

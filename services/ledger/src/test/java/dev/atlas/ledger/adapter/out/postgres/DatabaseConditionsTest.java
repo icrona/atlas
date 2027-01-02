@@ -2,6 +2,7 @@ package dev.atlas.ledger.adapter.out.postgres;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.SQLExceptionOverride;
 import dev.atlas.ledger.application.KeyTakenException;
 import dev.atlas.ledger.application.LedgerBusyException;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
@@ -22,9 +23,19 @@ class DatabaseConditionsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"08006", "08001", "57P01", "57P03"})
+    @ValueSource(strings = {"08006", "08001", "57P01", "57P03", "25P03", "25006", "53300"})
     void aLostOrStoppingServerIsUnavailable(String state) {
         assertThat(translate("ERROR", state)).isInstanceOf(LedgerStoreUnavailableException.class);
+    }
+
+    @Test
+    void onlyAReadOnlyTransactionAddsAReasonToDropTheConnection() {
+        var eviction = new ConnectionEviction();
+
+        assertThat(eviction.adjudicate(new SQLException("x", "25006")))
+                .isEqualTo(SQLExceptionOverride.Override.MUST_EVICT);
+        assertThat(eviction.adjudicate(new SQLException("x", "23505")))
+                .isEqualTo(SQLExceptionOverride.Override.CONTINUE_EVICT);
     }
 
     @Test
