@@ -194,7 +194,7 @@ make mutation
 - It fails when less than 85 % of the mutants are killed ([the brief](../../docs/handover/M2.md#tests)). The threshold
   is `mutationThreshold` in [`build.gradle.kts`](build.gradle.kts).
 - Measured on an Intel laptop with other work running: 40 to 75 seconds, with the dependencies downloaded.
-- Measured score: 99.5 %. 210 of 211 mutants are killed.
+- Measured score: 99.5 %. 241 of 242 mutants are killed.
 
 ### Reading the result
 
