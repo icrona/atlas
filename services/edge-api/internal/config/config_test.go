@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -65,6 +66,52 @@ func TestLoadNamesWhatIsWrong(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// devEnv reads one value of the committed development settings.
+func devEnv(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../infra/compose/dev.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if value, ok := strings.CutPrefix(line, name+"="); ok {
+			return value
+		}
+	}
+	t.Fatalf("no %s", name)
+	return ""
+}
+
+func TestOnlyLocalAndCISignWithTheDevelopmentKey(t *testing.T) {
+	if got := devEnv(t, "LEDGER_EDGE_API_PUBLIC_KEY"); got != devPublicKey {
+		t.Fatalf("dev.env has %s", got)
+	}
+	development := devEnv(t, TokenKeyVar)
+	_, other := newKey(t)
+	values := map[string]string{LedgerAddrVar: "ledger:9090"}
+
+	for _, tc := range []struct {
+		profile, key string
+		starts       bool
+	}{
+		{"local", development, true},
+		{"ci", development, true},
+		{"kind", development, false},
+		{"kind", other, true},
+		{"", development, false},
+		{"prod", development, false},
+	} {
+		values[ProfileVar], values[TokenKeyVar] = tc.profile, tc.key
+
+		c, err := Load(env(values))
+
+		refused := err != nil && strings.Contains(err.Error(), "development key")
+		if tc.starts && err != nil || !tc.starts && (!refused || c.TokenKey != nil) {
+			t.Errorf("profile %q: %v", tc.profile, err)
+		}
 	}
 }
 
