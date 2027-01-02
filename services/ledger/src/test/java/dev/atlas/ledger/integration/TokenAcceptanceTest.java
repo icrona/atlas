@@ -8,8 +8,10 @@ import static dev.atlas.ledger.integration.PostingHarness.payin;
 import static dev.atlas.ledger.integration.PostingHarness.reference;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atlas.contracts.ledger.v1.Account;
 import dev.atlas.contracts.ledger.v1.Entry;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc.LedgerServiceBlockingStub;
+import dev.atlas.contracts.ledger.v1.ListAccountsRequest;
 import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
 import io.grpc.Status;
@@ -176,6 +178,31 @@ class TokenAcceptanceTest {
         assertForbidden(() -> tenant.trialBalance(TrialBalanceRequest.getDefaultInstance()));
     }
 
+    // Milestone 3a-1, slice 1.
+    @Test
+    void m3a1Slice1ListAccountsIsForEdgeApiAndHidesOtherMarketplaces() {
+        var tenant = harness.stubWith(TestTokens.from("edge-api")
+                .marketplace(SHOP)
+                .claim("role", "marketplace_api")
+                .sign());
+        var ofTheirOwner =
+                ListAccountsRequest.newBuilder().setOwnerRef("owner-1").build();
+
+        assertThat(tenant.listAccounts(ofTheirOwner).getAccountsList())
+                .isNotEmpty()
+                .extracting(Account::getMarketplaceId)
+                .containsOnly(SHOP.toString());
+        var operator = harness.stubWith(TestTokens.from("edge-api").sign());
+        assertThat(operator.listAccounts(ofTheirOwner).getAccountsList())
+                .extracting(Account::getId)
+                .contains(mine, theirs);
+
+        var payments = harness.stubWith(TestTokens.from("payments").sign());
+        assertForbidden(() -> payments.listAccounts(ofTheirOwner));
+        var recon = harness.stubWith(TestTokens.from("recon").sign());
+        assertForbidden(() -> recon.listAccounts(ofTheirOwner));
+    }
+
     @Test
     void platformScopeOfEdgeApiIsForOperators() {
         var notAnOperator = harness.stubWith(
@@ -258,6 +285,7 @@ class TokenAcceptanceTest {
         calls.add(stub -> stub.postEntry(payin(SHOP, mine, 1, reference())));
         calls.add(stub -> stub.openAccount(opening("account:" + UUID.randomUUID(), SHOP, "SELLER_PENDING")));
         calls.add(stub -> stub.getBalance(LedgerUnderTest.balanceOf(mine)));
+        calls.add(stub -> stub.listAccounts(ListAccountsRequest.getDefaultInstance()));
         calls.add(stub -> stub.listEntries(ListEntriesRequest.getDefaultInstance()));
         calls.add(stub -> stub.trialBalance(TrialBalanceRequest.getDefaultInstance()));
         return calls;

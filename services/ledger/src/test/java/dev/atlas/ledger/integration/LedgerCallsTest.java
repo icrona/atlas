@@ -9,15 +9,21 @@ import static dev.atlas.ledger.integration.PostingHarness.failureOf;
 import static dev.atlas.ledger.integration.PostingHarness.opening;
 import static dev.atlas.ledger.integration.PostingHarness.payin;
 import static dev.atlas.ledger.integration.PostingHarness.reference;
+import static dev.atlas.ledger.integration.PostingHarness.request;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.atlas.contracts.ledger.v1.Account;
 import dev.atlas.contracts.ledger.v1.Entry;
+import dev.atlas.contracts.ledger.v1.ListAccountsRequest;
+import dev.atlas.contracts.ledger.v1.ListAccountsResponse;
 import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
 import dev.atlas.ledger.application.GetTrialBalance;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
+import dev.atlas.ledger.application.ListAccounts;
 import dev.atlas.ledger.application.ListEntries;
 import dev.atlas.ledger.application.RecordedEntry;
 import dev.atlas.ledger.application.RequestRefusedException;
@@ -164,6 +170,127 @@ class LedgerCallsTest {
         assertThat(harness.count(
                         "SELECT count(*) FROM ledger.accounts WHERE idempotency_key = ?", request.getIdempotencyKey()))
                 .isEqualTo(1);
+    }
+
+    // Milestone 3a-1, slice 1.
+    @Test
+    void m3a1Slice1ListAccountsPagesByIdAndFiltersByOwnerAndType() {
+        var seller = UUID.randomUUID().toString();
+        var pending = openFor(shop, seller, "SELLER_PENDING");
+        var available = openFor(shop, seller, "SELLER_AVAILABLE");
+        var other = openFor(shop, UUID.randomUUID().toString(), "SELLER_PENDING");
+        harness.entry(payin(shop, pending, 500, reference()));
+
+        var wallet = listAccounts(ListAccountsRequest.newBuilder().setOwnerRef(seller));
+
+        assertThat(wallet.getNextCursor()).isEmpty();
+        assertThat(wallet.getAccountsList())
+                .extracting(
+                        Account::getId,
+                        Account::getMarketplaceId,
+                        Account::getType,
+                        Account::getOwnerRef,
+                        a -> a.getBalance().getAmountMinor(),
+                        a -> a.getBalance().getCurrency())
+                .containsExactlyInAnyOrder(
+                        tuple(pending, shop.toString(), "SELLER_PENDING", seller, 500L, "SGD"),
+                        tuple(available, shop.toString(), "SELLER_AVAILABLE", seller, 0L, "SGD"));
+        assertThat(listAccounts(ListAccountsRequest.newBuilder()
+                                .setOwnerRef(seller)
+                                .setType("SELLER_AVAILABLE"))
+                        .getAccountsList())
+                .extracting(Account::getId)
+                .containsExactly(available);
+
+        var ids = new ArrayList<String>();
+        var sizes = new ArrayList<Integer>();
+        var cursor = "";
+        do {
+            var page = listAccounts(ListAccountsRequest.newBuilder()
+                    .setOwnerRef(seller)
+                    .setLimit(1)
+                    .setCursor(cursor));
+            sizes.add(page.getAccountsCount());
+            page.getAccountsList().forEach(a -> ids.add(a.getId()));
+            cursor = page.getNextCursor();
+        } while (!cursor.isEmpty());
+        assertThat(sizes).containsExactly(1, 1);
+        assertThat(ids).containsExactlyInAnyOrder(pending, available).isSorted();
+
+        // The platform's own accounts are listed to platform scope, with no marketplace.
+        var bank = listAccounts(ListAccountsRequest.newBuilder().setType("BANK_SAFEGUARDING"));
+        assertThat(bank.getAccountsList())
+                .extracting(Account::getId, Account::getMarketplaceId, Account::getOwnerRef)
+                .containsExactly(tuple(BANK, "", ""));
+        assertThat(listAccounts(ListAccountsRequest.newBuilder().setLimit(1000)).getAccountsList())
+                .extracting(Account::getId)
+                .contains(BANK, SUSPENSE, pending, available, other)
+                .isSorted();
+    }
+
+    @Test
+    void m3a1Slice1ListAccountsOfAnotherMarketplaceIsEmpty() {
+        var seller = UUID.randomUUID().toString();
+        openFor(UUID.randomUUID(), seller, "SELLER_PENDING");
+        var caller = Caller.marketplace("edge-api", new MarketplaceId(shop));
+
+        var page = harness.ledger
+                .getBean(ListAccounts.class)
+                .list(caller, Optional.of(seller), Optional.empty(), 0, Optional.empty());
+
+        assertThat(page.accounts()).isEmpty();
+        assertThat(page.nextCursor()).isEmpty();
+    }
+
+    // A release moves money between the two accounts of a wallet. A read that took them at two moments would see the
+    // sum change.
+    @Test
+    void m3a1Slice1ListAccountsReadsAWalletFromOneSnapshot() throws Exception {
+        var seller = UUID.randomUUID().toString();
+        var pending = openFor(shop, seller, "SELLER_PENDING");
+        var available = openFor(shop, seller, "SELLER_AVAILABLE");
+        harness.entry(payin(shop, pending, 100, reference()));
+        var wallet = ListAccountsRequest.newBuilder().setOwnerRef(seller);
+
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var releases = pool.submit(() -> {
+                for (int i = 0; i < 100; i++) {
+                    harness.entry(request("release", shop, debit(pending, 1), credit(available, 1))
+                            .build());
+                }
+            });
+            do {
+                assertThat(listAccounts(wallet).getAccountsList().stream()
+                                .mapToLong(a -> a.getBalance().getAmountMinor())
+                                .sum())
+                        .isEqualTo(100);
+            } while (!releases.isDone());
+            releases.get(60, TimeUnit.SECONDS);
+        }
+        assertThat(harness.balance(available)).isEqualTo(100);
+    }
+
+    @Test
+    void m3a1Slice1ListAccountsRefusesAMalformedQuery() {
+        for (var query : List.of(
+                ListAccountsRequest.newBuilder().setLimit(-1).build(),
+                ListAccountsRequest.newBuilder().setCursor("abc").build(),
+                ListAccountsRequest.newBuilder().setType("NO_SUCH_TYPE").build(),
+                ListAccountsRequest.newBuilder().setOwnerRef("a\0b").build())) {
+            assertFails(() -> harness.stub().listAccounts(query), Status.Code.INVALID_ARGUMENT, "VALIDATION_FAILED");
+        }
+    }
+
+    private String openFor(UUID marketplace, String owner, String type) {
+        return harness.stub()
+                .openAccount(opening("account:" + UUID.randomUUID(), marketplace, type).toBuilder()
+                        .setOwnerRef(owner)
+                        .build())
+                .getAccountId();
+    }
+
+    private ListAccountsResponse listAccounts(ListAccountsRequest.Builder request) {
+        return harness.stub().listAccounts(request.build());
     }
 
     @Test

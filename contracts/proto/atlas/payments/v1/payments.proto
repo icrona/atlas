@@ -1,0 +1,253 @@
+syntax = "proto3";
+
+package atlas.payments.v1;
+
+import "atlas/ledger/v1/ledger.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/icrona/atlas/contracts/gen/go/atlas/payments/v1;paymentsv1";
+option java_multiple_files = true;
+option java_outer_classname = "PaymentsProto";
+option java_package = "dev.atlas.contracts.payments.v1";
+
+// Payments: marketplaces' fee rules and accounts, sellers' wallets, payments and bank credits.
+//
+// Scope. No request has a scope field, and no request of a marketplace carries a marketplace id. The scope comes from
+// the internal token: the marketplace id, or "platform:{sub}".
+//
+// Errors. A detail code travels in a google.rpc.ErrorInfo. Every method can answer:
+//   INVALID_ARGUMENT VALIDATION_FAILED     a field breaks the contract; one problem for each field
+//   RESOURCE_EXHAUSTED OVERLOADED          shed before anything was written
+//   UNAVAILABLE, no detail code            its database, or KMS, cannot be reached
+//   UNAUTHENTICATED INVALID_TOKEN          the token is refused
+//   PERMISSION_DENIED FORBIDDEN            the caller, role or scope is not allowed
+// The methods name the further ones.
+service PaymentsService {
+  // Opens the marketplace's platform accounts in the ledger and stores its fee rule.
+  // Idempotent on the marketplace id. A stored fee rule is never overwritten.
+  // Role: ops_admin or service. Scope: platform.
+  rpc RegisterMarketplace(RegisterMarketplaceRequest) returns (RegisterMarketplaceResponse);
+
+  // Opens the seller's two accounts in the ledger and stores the wallet.
+  // Idempotent on the seller id: a repeat finishes a half-done registration.
+  // Role: marketplace_api. Scope: marketplace.
+  rpc RegisterSeller(RegisterSellerRequest) returns (RegisterSellerResponse);
+
+  // Creates a payment in AWAITING_PAYMENT with its fee and virtual account. No bank or ledger call.
+  // Idempotent on scope and command.idempotency_key.
+  // Role: marketplace_api. Scope: marketplace.
+  // Also answers:
+  //   INVALID_ARGUMENT VALIDATION_FAILED   the amount does not cover the fee, or is above the largest payment; the
+  //                                        error is on the field "amount". Nothing is stored, so the key stays free.
+  //   ALREADY_EXISTS IDEMPOTENCY_CONFLICT  the same scope and key with another request hash
+  //   NOT_FOUND NOT_FOUND                  the seller is unknown, or another marketplace's
+  //   FAILED_PRECONDITION INVALID_STATE    the seller is still PENDING
+  rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
+
+  // Releases a HELD payment: the ledger moves it to the seller's available balance and the marketplace's fees.
+  // Idempotent on scope and command.idempotency_key, kept in the command log.
+  // Role: marketplace_api. Scope: marketplace.
+  // Also answers:
+  //   ALREADY_EXISTS IDEMPOTENCY_CONFLICT       the same scope and key with another request hash
+  //   NOT_FOUND NOT_FOUND                       the payment is unknown, or another marketplace's
+  //   FAILED_PRECONDITION INVALID_STATE         the state does not allow it
+  //   FAILED_PRECONDITION INSUFFICIENT_FUNDS    the ledger refused; the payment stays HELD
+  //   ABORTED RESOURCE_BUSY                     another command holds the claim
+  //   ABORTED REQUEST_IN_PROGRESS               this command holds the claim, or the ledger gave no answer
+  rpc ReleasePayment(ReleasePaymentRequest) returns (ReleasePaymentResponse);
+
+  // One payment, with its timeline. A read.
+  // Role: marketplace_api, marketplace_viewer or marketplace_admin. Scope: marketplace.
+  // Also answers NOT_FOUND NOT_FOUND for a payment that is unknown or another marketplace's.
+  rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
+
+  // Payments by creation time, then id, newest first. The items have no timeline. A read.
+  // Role: marketplace_api, marketplace_viewer or marketplace_admin. Scope: marketplace.
+  // A seller of another marketplace gives an empty page.
+  rpc ListPayments(ListPaymentsRequest) returns (ListPaymentsResponse);
+
+  // Records one credit notification of the bank, then posts it: matched to a payment, or to suspense.
+  // Idempotent on the bank reference. A repeat of a finished credit is acknowledged and changes nothing, also with
+  // another amount or virtual account. A repeat of a RECEIVED credit is resumed from its own stored bytes.
+  // The answer is OK only for a credit that is past RECEIVED.
+  // Role: service. Scope: platform.
+  // Also answers ABORTED REQUEST_IN_PROGRESS when the ledger gave no answer: the bank sends it again.
+  rpc IngestBankCredit(IngestBankCreditRequest) returns (IngestBankCreditResponse);
+
+  // Assigns an UNMATCHED credit to an AWAITING_PAYMENT payment of the same amount.
+  // Idempotent on scope and command.idempotency_key, kept in the command log.
+  // Role: ops_agent. Scope: platform.
+  // Also answers:
+  //   ALREADY_EXISTS IDEMPOTENCY_CONFLICT   the same scope and key with another request hash
+  //   NOT_FOUND NOT_FOUND                   the credit or the payment is unknown
+  //   FAILED_PRECONDITION INVALID_STATE     the credit is not UNMATCHED, the payment is not AWAITING_PAYMENT, or the
+  //                                         amounts differ
+  //   ABORTED RESOURCE_BUSY                 another command holds a claim
+  //   ABORTED REQUEST_IN_PROGRESS           this command holds the claim, or the ledger gave no answer
+  rpc AssignBankCredit(AssignBankCreditRequest) returns (AssignBankCreditResponse);
+}
+
+// What makes a command idempotent.
+message Command {
+  // 1 to 64 letters, digits, "-" and "_".
+  string idempotency_key = 1;
+  // SHA-256 over the method, path with query and body of the HTTP request. The caller computes it once. Payments
+  // stores and compares it, and never computes it.
+  bytes request_hash = 2;
+}
+
+// The fee is the amount times the rate, rounded half up to the cent, plus the fixed amount.
+message FeeRule {
+  // Basis points: 100 is 1 percent.
+  int32 rate_bps = 1;
+  // Minor units.
+  int64 fixed_minor = 2;
+}
+
+message RegisterMarketplaceRequest {
+  // A UUID.
+  string marketplace_id = 1;
+  FeeRule fee_rule = 2;
+}
+
+message RegisterMarketplaceResponse {}
+
+message RegisterSellerRequest {
+  // A UUID.
+  string seller_id = 1;
+}
+
+message RegisterSellerResponse {}
+
+enum PaymentState {
+  PAYMENT_STATE_UNSPECIFIED = 0;
+  PAYMENT_STATE_AWAITING_PAYMENT = 1;
+  PAYMENT_STATE_HELD = 2;
+  PAYMENT_STATE_RELEASED = 3;
+  PAYMENT_STATE_REFUNDING = 4;
+  PAYMENT_STATE_REFUNDED = 5;
+  PAYMENT_STATE_EXPIRED = 6;
+}
+
+// One state change of a payment.
+message PaymentStateChange {
+  PaymentState state = 1;
+  google.protobuf.Timestamp at = 2;
+  // The trace of the work that made the change: 32 lower-case hex digits.
+  string trace_id = 3;
+}
+
+message Payment {
+  // A UUID.
+  string id = 1;
+  // A UUID.
+  string seller_id = 2;
+  string order_reference = 3;
+  atlas.ledger.v1.Money amount = 4;
+  // Fixed at creation.
+  atlas.ledger.v1.Money fee = 5;
+  // A string of digits.
+  string virtual_account = 6;
+  PaymentState state = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  google.protobuf.Timestamp created_at = 9;
+  // Oldest first. Empty in a listing.
+  repeated PaymentStateChange timeline = 10;
+}
+
+message CreatePaymentRequest {
+  Command command = 1;
+  // A UUID.
+  string seller_id = 2;
+  string order_reference = 3;
+  atlas.ledger.v1.Money amount = 4;
+  // From 15 minutes to 7 days. Unset: 24 hours. A duration, so that no caller's clock decides: payments adds it to the
+  // database's time.
+  google.protobuf.Duration expires_in = 5;
+}
+
+message CreatePaymentResponse {
+  Payment payment = 1;
+}
+
+message ReleasePaymentRequest {
+  Command command = 1;
+  // A UUID.
+  string payment_id = 2;
+}
+
+message ReleasePaymentResponse {
+  Payment payment = 1;
+}
+
+message GetPaymentRequest {
+  // A UUID.
+  string payment_id = 1;
+}
+
+message GetPaymentResponse {
+  Payment payment = 1;
+}
+
+message ListPaymentsRequest {
+  // A UUID. Empty: no filter.
+  string seller_id = 1;
+  // Unspecified: no filter.
+  PaymentState state = 2;
+  // Zero: 20. At most 100.
+  int32 limit = 3;
+  // The next_cursor of the page before. Empty for the first page.
+  string cursor = 4;
+}
+
+message ListPaymentsResponse {
+  repeated Payment payments = 1;
+  // Empty when there is no further page.
+  string next_cursor = 2;
+}
+
+enum BankCreditState {
+  BANK_CREDIT_STATE_UNSPECIFIED = 0;
+  BANK_CREDIT_STATE_RECEIVED = 1;
+  BANK_CREDIT_STATE_MATCHED = 2;
+  BANK_CREDIT_STATE_UNMATCHED = 3;
+  BANK_CREDIT_STATE_ASSIGNED_TO_SELLER = 4;
+  BANK_CREDIT_STATE_RETURNING = 5;
+  BANK_CREDIT_STATE_RETURNED_TO_SENDER = 6;
+  BANK_CREDIT_STATE_REVERSED = 7;
+  BANK_CREDIT_STATE_OFFSET = 8;
+}
+
+message IngestBankCreditRequest {
+  // 1 to 64 letters, digits and "-". The bank's own name for the movement.
+  string bank_reference = 1;
+  // A string of digits.
+  string virtual_account = 2;
+  atlas.ledger.v1.Money amount = 3;
+  // A string of digits. Stored encrypted. It never enters a log line, a span or an event.
+  string sender_account = 4;
+  // When the money moved, as the bank states it.
+  google.protobuf.Timestamp value_at = 5;
+  // When the notification reached Atlas.
+  google.protobuf.Timestamp received_at = 6;
+}
+
+message IngestBankCreditResponse {
+  BankCreditState state = 1;
+}
+
+message AssignBankCreditRequest {
+  Command command = 1;
+  string bank_reference = 2;
+  oneof target {
+    // A UUID.
+    string payment_id = 3;
+  }
+  // Why the operator does this. Required.
+  string reason = 4;
+}
+
+message AssignBankCreditResponse {
+  BankCreditState state = 1;
+}

@@ -36,6 +36,7 @@ final class ArchitectureRules {
     private static final List<String> PLATFORM_USE_CASES = List.of(
             "application.GetBalanceService",
             "application.JournalPartitionsService",
+            "application.ListAccountsService",
             "application.ListEntriesService",
             "application.OpenAccountService",
             "application.PostEntryService",

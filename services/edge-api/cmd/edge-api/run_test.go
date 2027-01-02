@@ -39,6 +39,8 @@ type ledgerServer struct {
 	arrived chan struct{}
 	// seen, when set, looks at the context of each call.
 	seen func(context.Context)
+	// refuse, when set, is the status of every call.
+	refuse codes.Code
 }
 
 func (s *ledgerServer) GetBalance(ctx context.Context, req *ledgerv1.GetBalanceRequest) (
@@ -46,6 +48,9 @@ func (s *ledgerServer) GetBalance(ctx context.Context, req *ledgerv1.GetBalanceR
 ) {
 	if s.seen != nil {
 		s.seen(ctx)
+	}
+	if s.refuse != codes.OK {
+		return nil, status.Error(s.refuse, "refused")
 	}
 	if err := checkToken(ctx); err != nil {
 		return nil, status.Error(codes.Unauthenticated, err.Error())
@@ -189,6 +194,25 @@ func TestBalanceOverGRPC(t *testing.T) {
 	missing := get(balanceURL(in, unknownID))
 	if missing.status != 404 || missing.body["code"] != "NOT_FOUND" {
 		t.Fatalf("unknown account: %+v", missing)
+	}
+}
+
+// Milestone 3a-1, slice 1, acceptance test 41.
+func TestM3a1Slice1Acceptance41ResourceExhaustedIsOverloadedWithRetryAfterAndNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	_, addr := startLedger(t, &ledgerServer{
+		refuse: codes.ResourceExhausted,
+		seen:   func(context.Context) { calls.Add(1) },
+	})
+	in := start(context.Background(), t, addr)
+
+	got := get(balanceURL(in, knownID))
+
+	if got.status != 503 || got.body["code"] != "OVERLOADED" || got.retryAfter != "1" {
+		t.Fatalf("%+v", got)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d calls to the ledger", n)
 	}
 }
 

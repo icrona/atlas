@@ -69,6 +69,7 @@ class TokenInterceptorTest {
                 null,
                 null,
                 null,
+                null,
                 null);
         server = ServerBuilder.forPort(0)
                 .addService(ServerInterceptors.intercept(service, new TokenInterceptor(verifier)))

@@ -12,6 +12,21 @@ The single source for the shapes that cross a boundary. Clients and servers foll
 | `buf.gen.yaml` | protobuf code generation |
 | `redocly.yaml` | OpenAPI lint rules |
 
+## protobuf files
+
+| File | What it holds |
+|---|---|
+| `atlas/ledger/v1/ledger.proto` | `LedgerService`, and `Money`, the one wire shape of an amount |
+| `atlas/ledger/events/v1/entry_posted.proto` | `EntryPosted`, on `ledger.entries.v1` |
+| `atlas/payments/v1/payments.proto` | `PaymentsService`. Not served yet |
+| `atlas/payments/events/v1/payments_event.proto` | `PaymentsEvent`, on `payments.events.v1`. Not published yet |
+
+## OpenAPI
+
+`openapi/edge-api.yaml` holds the development route of `edge-api`, the `/v1` routes for sellers and payments, and
+`/bank/v1/credit-notifications`. Only the development route is served so far: `services/edge-api/oapi-codegen.yaml`
+lists the others.
+
 ## Rules
 
 - Changes within a version only add: a new message, field, route or optional property.
@@ -35,7 +50,8 @@ Docker must be running. The tools run from images pinned in [`versions.env`](../
 - The base is `origin/main`, or `main` without a remote. The check compares with the point where the branch left it.
 - A file with no earlier version at the base is not compared. The output says so.
 - The OpenAPI check also fails on warnings. A new value in a response enum, such as a new error code, may be reported.
-  If the change is meant to be additive, agree on it in the pull request before changing the check.
+  An intended break is recorded in [`oasdiff-ignore.txt`](oasdiff-ignore.txt). Add the exact finding to that file in the
+  same pull request. It is reviewed like code.
 
 ## Code generation
 

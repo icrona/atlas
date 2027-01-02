@@ -1,0 +1,7 @@
+# OpenAPI breaking-change findings that are intended. Each line below was reviewed and matches one finding.
+# Pull request: milestone 3a-1, slice 1 (contracts). The development route can now answer OVERLOADED.
+GET /dev/v1/accounts/{accountId}/balance added the new `OVERLOADED` enum value to the `code` response property for the response status `400`
+GET /dev/v1/accounts/{accountId}/balance added the new `OVERLOADED` enum value to the `code` response property for the response status `404`
+GET /dev/v1/accounts/{accountId}/balance added the new `OVERLOADED` enum value to the `code` response property for the response status `500`
+GET /dev/v1/accounts/{accountId}/balance added the new `OVERLOADED` enum value to the `code` response property for the response status `503`
+GET /dev/v1/accounts/{accountId}/balance added the new `OVERLOADED` enum value to the `code` response property for the response status `504`
