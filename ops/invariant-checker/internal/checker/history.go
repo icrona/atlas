@@ -97,6 +97,11 @@ func journalHistory(ctx context.Context, tx pgx.Tx, r *run) (found, error) {
 	// A failed run keeps the old file, so that it fails again until someone has looked.
 	if f.total == 0 {
 		r.save = func() error { return writeHistory(path, seen) }
+		// A pass would say that something was compared.
+		if len(last.Partitions) == 0 {
+			f.skipped = fmt.Sprintf("no earlier run saw a closed month with rows, so nothing was compared; "+
+				"closed partitions recorded for the next run: %d", len(seen.Partitions))
+		}
 	}
 	return f, nil
 }

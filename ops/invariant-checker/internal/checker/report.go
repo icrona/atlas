@@ -75,12 +75,18 @@ func (r Report) WriteText(w io.Writer) error {
 			fmt.Fprintf(&b, "         and %d more\n", c.Violations-len(c.Rows))
 		}
 	}
-	verdict := "All checks passed."
-	if !r.OK {
-		verdict = "AT LEAST ONE CHECK FAILED."
+	count := map[Status]int{}
+	for _, c := range r.Checks {
+		count[c.Status]++
 	}
-	fmt.Fprintf(&b, "%s Read %d accounts, %d entries, %d postings in %d ms.\n",
-		verdict, r.Read.Accounts, r.Read.Entries, r.Read.Postings, r.DurationMS)
+	// A skipped check proves nothing, so it is not counted with those that passed.
+	verdict := "No check failed"
+	if !r.OK {
+		verdict = "AT LEAST ONE CHECK FAILED"
+	}
+	fmt.Fprintf(&b, "%s: %d passed, %d failed, %d skipped. Read %d accounts, %d entries, %d postings in %d ms.\n",
+		verdict, count[Pass], count[Fail], count[Skipped],
+		r.Read.Accounts, r.Read.Entries, r.Read.Postings, r.DurationMS)
 	_, err := io.WriteString(w, b.String())
 	return err
 }

@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Leader locks: session-level advisory locks on one session of their own, outside the pools. A lock lasts as long as its
@@ -20,6 +21,10 @@ public final class AdvisoryLocks implements AutoCloseable {
 
     /** "ATLS" as a number. */
     public static final int LOCK_CLASS = 0x41544C53;
+
+    private static final int CHECK_SECONDS = 2;
+    // A timeout can fire a few milliseconds early, so an answer this late counts as none.
+    private static final long NO_ANSWER_NANOS = TimeUnit.MILLISECONDS.toNanos(CHECK_SECONDS * 1000L - 100);
 
     private final String url;
     private final Properties properties = new Properties();
@@ -44,8 +49,8 @@ public final class AdvisoryLocks implements AutoCloseable {
     public synchronized boolean tryHold(int job) throws SQLException {
         try {
             // A session that the server has ended holds nothing, and only asking it shows that.
-            if (session != null && !session.isValid(2)) {
-                throw new SQLException("The session of the leader locks is gone", "08006");
+            if (session != null) {
+                check();
             }
             if (session == null) {
                 session = DriverManager.getConnection(url, properties);
@@ -69,6 +74,18 @@ public final class AdvisoryLocks implements AutoCloseable {
         } catch (SQLException e) {
             drop();
             throw e;
+        }
+    }
+
+    // The driver says only that the check failed. The time it took tells a slow server from an ended session, and
+    // whoever reads the log must not take the first for the second.
+    private void check() throws SQLException {
+        var asked = System.nanoTime();
+        if (!session.isValid(CHECK_SECONDS)) {
+            var problem = System.nanoTime() - asked >= NO_ANSWER_NANOS
+                    ? "did not answer in " + CHECK_SECONDS + " s"
+                    : "is gone";
+            throw new SQLException("The session of the leader locks " + problem, "08006");
         }
     }
 

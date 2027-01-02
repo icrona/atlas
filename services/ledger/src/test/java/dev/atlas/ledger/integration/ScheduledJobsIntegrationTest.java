@@ -97,6 +97,8 @@ class ScheduledJobsIntegrationTest {
                 var clients = Executors.newFixedThreadPool(32)) {
             var shop = UUID.randomUUID();
             var seller = harness.open(shop, "SELLER_PENDING");
+            // The job has run once before the load starts, so the run does not begin with nothing to read.
+            await(() -> telemetry.gauge(DIFFERENCE).equals(Map.of("SGD", 0L)));
             var posts = new ArrayList<CompletableFuture<?>>();
             for (int i = 0; i < 640; i++) {
                 var entry = payin(shop, seller, 3, PostingHarness.reference());
@@ -110,9 +112,16 @@ class ScheduledJobsIntegrationTest {
             }
             get(all);
             var finished = Instant.now().getEpochSecond();
-            await(() -> telemetry.gauge(LAST_RUN).getOrDefault("", 0L) > finished);
+            // A run after the last posting. The instance may have stepped down and taken the lead again, so wait for
+            // a value as well.
+            await(() -> telemetry.gauge(LAST_RUN).getOrDefault("", 0L) > finished
+                    && !telemetry.gauge(DIFFERENCE).isEmpty());
 
-            assertThat(seen).allSatisfy(values -> assertThat(values.values()).containsOnly(0L));
+            // A sample may be empty: an instance whose lock session fails its check gives up the lead and stops
+            // reporting, which is right on a slow machine. What is reported must be zero, and something must be.
+            assertThat(seen)
+                    .allSatisfy(values -> assertThat(values.values()).allMatch(difference -> difference == 0L))
+                    .anySatisfy(values -> assertThat(values).isNotEmpty());
             assertThat(telemetry.gauge(DIFFERENCE)).isEqualTo(Map.of("SGD", 0L));
             assertThat(errors.messages).isEmpty();
             harness.assertBooksAreRight();
