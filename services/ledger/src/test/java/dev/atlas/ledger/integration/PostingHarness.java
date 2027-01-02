@@ -28,6 +28,7 @@ import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,7 +56,7 @@ final class PostingHarness implements AutoCloseable {
     private final ManagedChannel channel;
     private final LedgerServiceBlockingStub stub;
 
-    private PostingHarness(int connections) {
+    private PostingHarness(int connections, String... settings) {
         database = LedgerUnderTest.startDatabase();
         LedgerUnderTest.migrate(database);
         // Before the service opens a connection, so that every session of the platform role has the search path.
@@ -63,7 +64,9 @@ final class PostingHarness implements AutoCloseable {
         ApplicationContextInitializer<GenericApplicationContext> beans = context -> {
             context.registerBean(TraceparentInterceptor.class);
         };
-        ledger = LedgerUnderTest.serve(database, List.of("--LEDGER_DB_POOL_SIZE=" + connections), beans);
+        var all = new ArrayList<>(List.of(settings));
+        all.add("--LEDGER_DB_POOL_SIZE=" + connections);
+        ledger = LedgerUnderTest.serve(database, all, beans);
         channel = LedgerUnderTest.channel(ledger);
         var headers = new Metadata();
         headers.put(TraceparentInterceptor.HEADER, TRACEPARENT);
@@ -77,8 +80,16 @@ final class PostingHarness implements AutoCloseable {
         return new PostingHarness(40);
     }
 
+    static PostingHarness startWith(String... settings) {
+        return new PostingHarness(40, settings);
+    }
+
     static PostingHarness startWithConnections(int connections) {
         return new PostingHarness(connections);
+    }
+
+    static PostingHarness startWithConnections(int connections, Duration connectionWait) {
+        return new PostingHarness(connections, "--LEDGER_DB_CONNECTION_WAIT_MS=" + connectionWait.toMillis());
     }
 
     @Override

@@ -86,9 +86,16 @@ final class LedgerUnderTest {
                 "--LEDGER_DB_TENANT_USER=" + TENANT,
                 "--LEDGER_DB_TENANT_PASSWORD=" + TENANT_PASSWORD,
                 "--LEDGER_GRPC_PORT=0",
-                "--LEDGER_OPS_PORT=0"));
+                "--LEDGER_OPS_PORT=0",
+                // Long, so that a busy machine does not turn a call away. The shedding test sets its own.
+                "--LEDGER_DB_CONNECTION_WAIT_MS=10000"));
         arguments.addAll(List.of(TestTokens.ledgerSettings()));
-        arguments.addAll(settings);
+        for (var setting : settings) {
+            // A setting of the test replaces the default of the same name.
+            var name = setting.substring(0, setting.indexOf('=') + 1);
+            arguments.removeIf(argument -> argument.startsWith(name));
+            arguments.add(setting);
+        }
         return new SpringApplicationBuilder(LedgerApplication.class)
                 .initializers(initializers)
                 .run(arguments.toArray(String[]::new));
