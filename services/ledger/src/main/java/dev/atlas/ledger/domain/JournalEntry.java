@@ -1,0 +1,81 @@
+package dev.atlas.ledger.domain;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/**
+ * One balanced movement of money, as asked for. It holds the rules that need no account; {@link PostingDecision} checks
+ * the rest. Absent text is the empty string, as on the wire.
+ */
+public record JournalEntry(
+        IdempotencyKey key,
+        Optional<MarketplaceId> marketplaceId,
+        EntryKind kind,
+        String reference,
+        String bankReference,
+        OptionalLong expectedNetMinor,
+        Optional<EntryId> reversesEntryId,
+        String actor,
+        String reason,
+        Optional<Instant> effectiveAt,
+        List<Posting> postings) {
+
+    public JournalEntry {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(marketplaceId, "marketplaceId");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(expectedNetMinor, "expectedNetMinor");
+        Objects.requireNonNull(reversesEntryId, "reversesEntryId");
+        Objects.requireNonNull(effectiveAt, "effectiveAt");
+        for (var text : List.of(reference, bankReference, actor, reason)) {
+            check(Text.isStorable(text), "Text has a character that cannot be stored");
+        }
+        var prefix = kind.code() + ":";
+        check(
+                key.value().startsWith(prefix) && key.value().length() > prefix.length(),
+                "The key must start with the kind and a colon, and go on");
+        if (kind.classification() != EntryKind.Classification.INTERNAL) {
+            check(!bankReference.isBlank(), "A recording or a correction carries a bank reference");
+        }
+        check(
+                expectedNetMinor.isPresent() == (kind.classification() == EntryKind.Classification.CORRECTION),
+                "A correction, and only a correction, carries the net it expects");
+        postings = List.copyOf(postings);
+        checkBalance(postings);
+    }
+
+    /** The accounts to lock, each once, in the one order that every caller uses. */
+    public List<AccountId> accountsInLockOrder() {
+        return postings.stream().map(Posting::accountId).distinct().sorted().toList();
+    }
+
+    private static void checkBalance(List<Posting> postings) {
+        check(postings.size() >= 2, "An entry has at least two postings");
+        var currency = postings.getFirst().amount().currency();
+        long debits = 0;
+        long credits = 0;
+        for (var posting : postings) {
+            check(posting.amount().currency().equals(currency), "An entry has one currency");
+            check(posting.amount().isPositive(), "An amount is above zero");
+            try {
+                if (posting.side() == Side.DEBIT) {
+                    debits = Math.addExact(debits, posting.amount().amountMinor());
+                } else {
+                    credits = Math.addExact(credits, posting.amount().amountMinor());
+                }
+            } catch (ArithmeticException e) {
+                throw new InvalidEntryException("The total of the entry is out of range");
+            }
+        }
+        check(debits == credits, "Debits must equal credits");
+    }
+
+    private static void check(boolean holds, String rule) {
+        if (!holds) {
+            throw new InvalidEntryException(rule);
+        }
+    }
+}
