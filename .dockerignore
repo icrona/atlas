@@ -18,6 +18,12 @@
 !services/edge-api/oapi-codegen.yaml
 !services/edge-api/cmd/
 !services/edge-api/internal/
+!ops/loadgen/go.mod
+!ops/loadgen/go.sum
+!ops/loadgen/buf.gen.yaml
+!ops/loadgen/generate.sh
+!ops/loadgen/cmd/
+!ops/loadgen/internal/
 !web/package.json
 !web/package-lock.json
 !web/openapi-ts.config.ts
@@ -30,3 +36,4 @@
 # Made by the build itself.
 web/src/api/gen/
 services/edge-api/internal/gen/
+ops/loadgen/internal/gen/

@@ -6,7 +6,7 @@ BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo or
 
 .DEFAULT_GOAL := help
 .PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java mutation lint-go lint-web lint-e2e lint-terraform \
-	lint-ci lint-env pins breaking invariants e2e generate generate-java generate-go generate-web
+	lint-ci lint-env pins breaking invariants load bench e2e generate generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
@@ -41,6 +41,19 @@ trace-check: ## Check that one request is one trace across both services and the
 invariants: ## Recompute the ledger's invariants on the running stack; fails on a violation (ARGS=--json)
 	tools/compose.sh --profile tools run --rm --no-deps --build invariant-checker $(ARGS)
 
+# The image is built apart from the run, so that nothing of the build lands in the report.
+loadgen = tools/compose.sh --profile tools run --rm --no-deps -T loadgen
+
+load: ## Post entries to the running stack's ledger and measure them (ARGS="--clients 8 --duration 30s")
+	tools/compose.sh --profile tools build loadgen
+	$(loadgen) $(ARGS)
+
+bench: ## The ledger benchmark at 1, 8 and 32 clients, then the invariants; JSON in tmp/ (needs a running stack)
+	tools/compose.sh --profile tools build loadgen
+	mkdir -p tmp
+	out=tmp/bench-$$(date -u +%Y%m%dT%H%M%SZ).json; $(loadgen) bench --json $(ARGS) > $$out; \
+		status=$$?; echo "Report: $$out"; $(MAKE) invariants ARGS= && exit $$status
+
 # Says what is missing, instead of "command not found".
 need-npm = @command -v npm >/dev/null || { echo "This needs Node $(NODE_VERSION) and npm. See README.md, Prerequisites." >&2; exit 1; }
 need-go = @command -v go >/dev/null || { echo "This needs Go $(GO_VERSION). See README.md, Prerequisites." >&2; exit 1; }
@@ -57,6 +70,8 @@ test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
 	# -count=1: its tests read the ledger's migrations, outside the module, which the test cache does not watch.
 	cd ops/invariant-checker && go test -race -count=1 ./...
+	# -count=1: a test reads infra/compose/dev.env, outside the module.
+	cd ops/loadgen && go test -race -count=1 ./...
 
 lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
@@ -117,6 +132,7 @@ generate-java:
 generate-go:
 	$(need-go)
 	tools/generate-go.sh
+	ops/loadgen/generate.sh
 
 generate-web: web/node_modules/.package-lock.json
 	cd web && npm run generate

@@ -21,6 +21,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /ops/invariant-checker
+      - /ops/loadgen
       - /services/edge-api
     schedule:
       interval: weekly
@@ -42,6 +43,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /ops/invariant-checker
+      - /ops/loadgen
       - /services/edge-api
       - /services/ledger
       - /web

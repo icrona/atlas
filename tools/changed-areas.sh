@@ -37,7 +37,7 @@ while IFS= read -r path; do
     services/ledger/* | services/payments/* | *.gradle.kts | gradle/* | gradle.properties | gradlew*) java=true ;;
     # Every image build uses it.
     .dockerignore) java=true go=true web=true ;;
-    services/edge-api/* | services/recon/* | services/webhook-dispatcher/* | sim/* | ops/invariant-checker/* | go.work*) go=true ;;
+    services/edge-api/* | services/recon/* | services/webhook-dispatcher/* | sim/* | ops/invariant-checker/* | ops/loadgen/* | go.work*) go=true ;;
     web/*) web=true ;;
     # The Java, Go and console builds generate code from the contracts.
     contracts/*) contracts=true java=true go=true ;;
