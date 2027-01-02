@@ -82,6 +82,7 @@ class LedgerPropertiesTest {
             var correction = recipe.kind().classification() == EntryKind.Classification.CORRECTION;
             // Mostly the true net, sometimes a stale one.
             long expected = nets.getOrDefault(bankReference, 0L) + (step.expectation() == 0 ? 1 : 0);
+            expected = expected == 0 ? 1 : expected;
             var entry = new JournalEntry(
                     new IdempotencyKey(recipe.kind().code() + ":" + keys++),
                     Optional.of(SHOP),

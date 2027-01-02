@@ -43,6 +43,8 @@ public record JournalEntry(
         check(
                 expectedNetMinor.isPresent() == (kind.classification() == EntryKind.Classification.CORRECTION),
                 "A correction, and only a correction, carries the net it expects");
+        // With zero allowed, a bank reference with nothing recorded could be "corrected".
+        check(expectedNetMinor.orElse(1) != 0, "A correction never expects a net of zero: there is nothing to correct");
         check(!kind.isReversal() || reversesEntryId.isPresent(), "A reversal points at the entry it reverses");
         postings = List.copyOf(postings);
         checkBalance(postings);

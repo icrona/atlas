@@ -120,11 +120,10 @@ class PostingDecisionTest {
     }
 
     @Test
-    void aCorrectionNeedsARowEvenWhenItExpectsZero() {
-        var entry = expecting(entry(EntryKind.RECON_WRITEOFF, debit(SELLER, 100), credit(BANK, 100)), 0);
-
-        rejected(decide(entry, OptionalLong.empty(), bank(100), seller(100)), Decision.Rejection.NET_CHANGED);
-        assertThat(decide(entry, OptionalLong.of(0), bank(100), seller(100))).isInstanceOf(Decision.Posted.class);
+    void neverCorrectsANetOfZero() {
+        assertThatThrownBy(() -> expecting(REVERSE, 0))
+                .isInstanceOf(InvalidEntryException.class)
+                .hasMessageContaining("nothing to correct");
     }
 
     @Test

@@ -682,6 +682,7 @@ declined stays declined under that payout id, even if money arrives later. The m
   allows it. `CAN_REVERSE` is not stored either: `payments` gives that answer before it calls the ledger.
 - A key that already has an entry is answered with that entry first. The net is not checked again.
 - The expected net stops a correction that was decided on old facts, for example a second correction of one movement.
+- A correction never expects a net of zero: there is nothing to correct. It is refused as `VALIDATION_FAILED`.
 - This is the ledger's second line of defence behind `payments`.
 
 The ledger also checks who is asking:
