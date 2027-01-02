@@ -170,6 +170,14 @@ func (d database) correct(t *testing.T, e entry, kind string, reverses any) {
 	d.post(t, e)
 	execute(t, d.admin, "UPDATE ledger.journal_entries SET kind = $1, reverses_entry_id = $2 WHERE id = $3",
 		kind, reverses, e.id())
+	if reverses == nil {
+		return
+	}
+	// Not through execute: a second reversal of one entry adds no row.
+	if _, err := d.admin.Exec(context.Background(),
+		"INSERT INTO ledger.reversed_entries (entry_id) VALUES ($1) ON CONFLICT DO NOTHING", reverses); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (d database) post(t *testing.T, e entry) {
@@ -256,6 +264,24 @@ func TestEntryReversedTwice(t *testing.T) {
 	if result.Violations != 2 {
 		t.Errorf("violations %d", result.Violations)
 	}
+}
+
+// What a build from before the table leaves behind.
+func TestReversedEntryThatIsNotListed(t *testing.T) {
+	d := newDatabase(t)
+	reversed := entryUUID(thisMonth, payinSecond)
+	d.correct(t, reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000), "payin-reverse", reversed)
+	execute(t, d.admin, "DELETE FROM ledger.reversed_entries WHERE entry_id = $1", reversed)
+
+	d.onlyFails(t, d.env(), "reversed-entry", reversed, "it was reversed and is not listed")
+}
+
+func TestListedEntryThatNothingReversed(t *testing.T) {
+	d := newDatabase(t)
+	listed := entryUUID(thisMonth, payinSecond)
+	execute(t, d.admin, "INSERT INTO ledger.reversed_entries (entry_id) VALUES ($1)", listed)
+
+	d.onlyFails(t, d.env(), "reversed-entry", listed, "it is listed and no reversal points at it")
 }
 
 func TestPostingWithoutItsEntrysMarketplace(t *testing.T) {

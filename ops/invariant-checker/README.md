@@ -49,6 +49,7 @@ Outside Compose, set `INVARIANT_CHECKER_DB_URL` and run `go run ./cmd/invariant-
 | `posting-currency` | I1 | A posting's currency is not its account's |
 | `journal-history` | I2 | A row of a past month was changed, added or removed since the last run |
 | `reversal-pointer` | I2 | A reversal points at no recording, or at one with another bank reference or marketplace, or one recording is reversed twice |
+| `reversed-entry` | I2 | An entry that a reversal points at is not listed in `reversed_entries`, or a listed entry has no reversal |
 | `account-balance` | I3 | A stored balance is not the sum of the account's postings, signed by its normal side |
 | `account-limit` | I3 | An account that may not go below zero is below zero |
 | `account-definition` | I3, I4 | An account's normal side or limit is not its type's |
