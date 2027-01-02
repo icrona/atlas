@@ -62,6 +62,8 @@ public record JournalEntry(
         // With zero allowed, a bank reference with nothing recorded could be "corrected".
         check(expectedNetMinor.orElse(1) != 0, "A correction never expects a net of zero: there is nothing to correct");
         check(!kind.isReversal() || reversesEntryId.isPresent(), "A reversal points at the entry it reverses");
+        // A pointer says "reversed". On another kind it would undo nothing, and the real reversal would be the second.
+        check(kind.isReversal() || reversesEntryId.isEmpty(), "Only a reversal points at an entry");
         postings = List.copyOf(postings);
         checkBalance(postings);
     }

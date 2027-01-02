@@ -83,6 +83,7 @@ class JournalDatabaseIntegrationTest {
                 "ledger_platform | DELETE FROM ledger.entry_answers",
                 "ledger_platform | DELETE FROM ledger.bank_movements",
                 "ledger_platform | DELETE FROM ledger.outbox",
+                "ledger_platform | DELETE FROM ledger.reversed_entries",
                 "ledger_tenant   | UPDATE ledger.journal_entries SET reason = 'x'",
                 "ledger_tenant   | DELETE FROM ledger.journal_entries",
                 "ledger_tenant   | UPDATE ledger.postings SET amount_minor = 2",
@@ -91,6 +92,7 @@ class JournalDatabaseIntegrationTest {
                 "ledger_tenant   | SELECT * FROM ledger.entry_answers",
                 "ledger_tenant   | SELECT * FROM ledger.bank_movements",
                 "ledger_tenant   | SELECT * FROM ledger.outbox",
+                "ledger_tenant   | SELECT * FROM ledger.reversed_entries",
                 "ledger_tenant   | SELECT ledger.create_month_partitions(current_date)"
             })
     void aRuntimeRoleCannotDoWhatThePostingDoesNotNeed(String role, String statement) {

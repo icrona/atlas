@@ -112,6 +112,8 @@ Publishes each `EntryPosted` row to `ledger.entries.v1`, keyed by the entry id
 - An entry's id is also above `last_entry_id` of each of its accounts. After the clock steps back, the time in an id can
   be ahead of `created_at`.
 - A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
+- An entry is reversed at most once. The check reads `reversed_entries` under the lock on the bank reference's row. That
+  table is not partitioned, so its primary key refuses a second reversal too.
 
 ## Scheduled jobs
 

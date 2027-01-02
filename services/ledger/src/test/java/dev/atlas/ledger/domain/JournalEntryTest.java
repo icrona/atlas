@@ -186,6 +186,29 @@ class JournalEntryTest {
                 .hasMessageContaining("reverses");
     }
 
+    @ParameterizedTest
+    @EnumSource(
+            value = EntryKind.class,
+            mode = EnumSource.Mode.EXCLUDE,
+            names = {"PAYIN_REVERSE", "SETTLE_REVERSE"})
+    void refusesAPointerOnAnythingButAReversal(EntryKind kind) {
+        var correction = kind.classification() == EntryKind.Classification.CORRECTION;
+        assertThatThrownBy(() -> new JournalEntry(
+                        new IdempotencyKey(kind.code() + ":1"),
+                        Optional.of(SHOP),
+                        kind,
+                        "",
+                        "B",
+                        correction ? OptionalLong.of(100) : OptionalLong.empty(),
+                        Optional.of(Fixtures.REVERSED),
+                        "",
+                        "",
+                        Optional.empty(),
+                        BALANCED))
+                .isInstanceOf(InvalidEntryException.class)
+                .hasMessageContaining("Only a reversal");
+    }
+
     @Test
     void listsItsAccountsOnceInLockOrder() {
         var entry = Fixtures.entry(

@@ -40,7 +40,7 @@ class PostingDecisionTest {
     }
 
     private static BankNet net(long net) {
-        return new BankNet.Loaded("BANK-1", net);
+        return new BankNet.Loaded("BANK-1", net, false);
     }
 
     private static void rejected(Decision decision, Decision.Rejection rejection) {
@@ -142,6 +142,19 @@ class PostingDecisionTest {
         assertThatThrownBy(() -> expecting(REVERSE, 0))
                 .isInstanceOf(InvalidEntryException.class)
                 .hasMessageContaining("nothing to correct");
+    }
+
+    @Test
+    void anEntryIsReversedOnce() {
+        var reversedBefore = new BankNet.Loaded("BANK-1", 100, true);
+
+        rejected(decide(REVERSE, reversedBefore, bank(100), seller(100)), Decision.Rejection.VALIDATION_FAILED);
+        // Nothing stored for lack of money: the reversal is refused before the limits.
+        rejected(decide(REVERSE, reversedBefore, bank(100), seller(0)), Decision.Rejection.VALIDATION_FAILED);
+        // With nothing recorded since the first reversal, the net rule answers, as before.
+        rejected(
+                decide(REVERSE, new BankNet.Loaded("BANK-1", 0, true), bank(0), seller(100)),
+                Decision.Rejection.NET_CHANGED);
     }
 
     @Test
@@ -330,7 +343,7 @@ class PostingDecisionTest {
 
     @Test
     void neverTakesANetThatWasNotReadForNothingRecorded() {
-        for (var unread : List.of(BankNet.NOT_LOADED, new BankNet.Loaded("BANK-2", 0))) {
+        for (var unread : List.of(BankNet.NOT_LOADED, new BankNet.Loaded("BANK-2", 0, false))) {
             assertThatThrownBy(() -> decide(PAYIN, unread, bank(0), seller(0)))
                     .isInstanceOf(IllegalStateException.class);
             assertThatThrownBy(() -> decide(REVERSE, unread, bank(100), seller(100)))

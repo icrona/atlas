@@ -709,6 +709,9 @@ declined stays declined under that payout id, even if money arrives later. The m
   allows it. `CAN_REVERSE` is not stored either: `payments` gives that answer before it calls the ledger.
 - A key that already has an entry is answered with that entry first. The net is not checked again.
 - The expected net stops a correction that was decided on old facts, for example a second correction of one movement.
+- An entry is reversed at most once. A restore records the reference again, so the net alone does not stop a second
+  reversal of the first recording. The ledger refuses it as `VALIDATION_FAILED`.
+- Only a reversal points at an entry. The ledger refuses the pointer on any other kind as `VALIDATION_FAILED`.
 - A correction never expects a net of zero: there is nothing to correct. It is refused as `VALIDATION_FAILED`.
 - This is the ledger's second line of defence behind `payments`.
 
@@ -1745,6 +1748,9 @@ erDiagram
         timestamptz created_at
         timestamptz confirmed_at "written before a repeat is answered"
     }
+    reversed_entries {
+        uuid entry_id PK "an entry that a reversal has undone"
+    }
     bank_movements {
         text bank_reference PK
         bigint net_minor "net on BANK_SAFEGUARDING"
@@ -1766,9 +1772,10 @@ erDiagram
 - A partition is created before its month starts. A missing next partition raises an alert.
 - A new entry's id is above `accounts.last_entry_id` of each of its accounts
   ([section 3](#3-how-an-entry-is-posted)).
-- A partitioned table cannot have a unique index without its partition key. So uniqueness lives in two small tables
-  that are not partitioned: `entry_answers` (the first answer for a key: an entry, or a refusal for lack of money) and
-  `bank_movements` (each bank reference's net, updated in the posting transaction).
+- A partitioned table cannot have a unique index without its partition key. So uniqueness lives in three small tables
+  that are not partitioned: `entry_answers` (the first answer for a key: an entry, or a refusal for lack of money),
+  `bank_movements` (each bank reference's net, updated in the posting transaction) and `reversed_entries` (the entries
+  that a reversal has undone).
 - Version 1 lets no entry span two marketplaces. That keeps open a later split of the ledger by marketplace, which is
   not built ([ADR-0019](adr/0019-postgresql-replication-failover-and-scaling.md)).
 - `BANK_REFERENCE_ALREADY_RECORDED` and `NET_CHANGED` leave no row in `entry_answers`

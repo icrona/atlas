@@ -37,6 +37,7 @@ var checks = []check{
 	{"posting-currency", "I1", "every posting has its account's currency", query(postingCurrency)},
 	{"journal-history", "I2", "no row of a past month's partition was changed, added or removed", journalHistory},
 	{"reversal-pointer", "I2", "every reversal points at its recording, and no entry is reversed twice", query(reversalPointer)},
+	{"reversed-entry", "I2", "reversed_entries lists the entries that a reversal points at, each once", query(reversedEntry)},
 	{"account-balance", "I3", "every stored balance equals the sum of the account's postings", query(accountBalance)},
 	{"account-limit", "I3", "no account that may not go below zero is below zero", query(accountLimit)},
 	{"account-definition", "I3 I4", "every account has its type's normal side and limit", query(accountDefinition)},
@@ -202,6 +203,27 @@ WITH reversals AS (
 SELECT entry_id, reverses_entry_id, problem
 FROM judged
 WHERE problem IS NOT NULL
+ORDER BY entry_id`
+
+// The ledger refuses a second reversal by this table, so an entry that is missing from it can be reversed again.
+const reversedEntry = `
+WITH reversed AS (
+    SELECT DISTINCT reverses_entry_id AS entry_id
+    FROM ledger.journal_entries
+    WHERE kind IN ('payin-reverse', 'settle-reverse') AND reverses_entry_id IS NOT NULL
+), listed AS (
+    SELECT entry_id, count(*) AS times
+    FROM ledger.reversed_entries
+    GROUP BY entry_id
+)
+SELECT entry_id, CASE
+    WHEN listed.times IS NULL THEN 'it was reversed and is not listed'
+    WHEN reversed.entry_id IS NULL THEN 'it is listed and no reversal points at it'
+    ELSE 'it is listed more than once'
+END AS problem
+FROM reversed
+FULL JOIN listed USING (entry_id)
+WHERE reversed.entry_id IS NULL OR listed.times IS DISTINCT FROM 1
 ORDER BY entry_id`
 
 // A platform account has no marketplace and takes the postings of any entry.

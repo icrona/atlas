@@ -89,7 +89,8 @@ public final class PostingDecision {
 
         Optional<BankMovement> movement = Optional.empty();
         if (touchesBank) {
-            long before = loadedNet(entry, bankNet);
+            var loaded = loaded(entry, bankNet);
+            long before = loaded.netMinor();
             if (bankDelta.signum() == 0) {
                 return invalid("The entry moves nothing on BANK_SAFEGUARDING");
             }
@@ -108,6 +109,11 @@ public final class PostingDecision {
             if (classification == EntryKind.Classification.CORRECTION
                     && before != entry.expectedNetMinor().orElseThrow()) {
                 return new Rejected(Rejection.NET_CHANGED, "The stored net is not the expected net");
+            }
+            // The net alone does not stop this: a restore records the reference again, and the net matches once more.
+            // After the net rule, so a second reversal with nothing recorded since is still told that the net changed.
+            if (entry.kind().isReversal() && loaded.reversedBefore()) {
+                return invalid("The entry was already reversed");
             }
             var net = bankDelta.add(BigInteger.valueOf(before));
             if (!fitsInLong(net)) {
@@ -145,9 +151,9 @@ public final class PostingDecision {
                 new EntryPosted(stamp.eventId(), posted, 1, stamp.now()));
     }
 
-    private static long loadedNet(JournalEntry entry, BankNet bankNet) {
+    private static BankNet.Loaded loaded(JournalEntry entry, BankNet bankNet) {
         if (bankNet instanceof BankNet.Loaded loaded && loaded.bankReference().equals(entry.bankReference())) {
-            return loaded.netMinor();
+            return loaded;
         }
         throw new IllegalStateException("The net of the entry's bank reference was not loaded");
     }

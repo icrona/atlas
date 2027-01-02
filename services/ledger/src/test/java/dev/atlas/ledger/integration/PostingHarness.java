@@ -298,6 +298,7 @@ final class PostingHarness implements AutoCloseable {
                 "SELECT count(*) FROM ledger.entry_answers",
                 "SELECT count(*) FROM ledger.bank_movements",
                 "SELECT count(*) FROM ledger.outbox",
+                "SELECT count(*) FROM ledger.reversed_entries",
                 "SELECT coalesce(sum(version), 0) FROM ledger.accounts")) {
             counts.add(count(query));
         }
