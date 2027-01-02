@@ -20,14 +20,14 @@ linters:
           allow:
             - $gostd
             - github.com/icrona/atlas/services/edge-api/internal/domain
+        # Only what is listed: no adapter, no contract type and no transport or third-party package.
         app:
-          list-mode: lax
+          list-mode: strict
           files: ["**/internal/app/**"]
-          deny:
-            - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
-              desc: app must not depend on an adapter
-            - pkg: github.com/icrona/atlas/services/edge-api/internal/gen
-              desc: app speaks domain types, not contract types
+          allow:
+            - $gostd
+            - github.com/icrona/atlas/services/edge-api/internal/domain
+            - github.com/icrona/atlas/services/edge-api/internal/app
         adapter-http:
           list-mode: lax
           files: ["**/internal/adapter/http/**"]
