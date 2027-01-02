@@ -46,35 +46,66 @@ class LedgerConfig {
     /** The lowest schema version this build can run against. Raise it with a migration the code depends on. */
     private static final int LOWEST_SCHEMA_VERSION = 3;
 
-    // Two pools, one for each runtime role. The service never has the migrator's credentials.
+    /** How long a call waits for a connection before it is turned away (architecture, section 7.3). */
+    private static final Duration CONNECTION_WAIT = Duration.ofMillis(250);
+
+    // With the readiness connection, ten for one instance (operations view, "Connections").
+    private static final int DEFAULT_PLATFORM_CONNECTIONS = 7;
+    private static final int DEFAULT_TENANT_CONNECTIONS = 2;
+
+    // A pool for each runtime role. The service never has the migrator's credentials.
     @Bean(destroyMethod = "close")
     HikariDataSource platformDataSource(Environment environment) {
         return new HikariDataSource(pool(
                 "platform",
                 require(environment, "LEDGER_DB_URL"),
                 require(environment, "LEDGER_DB_USER"),
-                require(environment, "LEDGER_DB_PASSWORD")));
+                require(environment, "LEDGER_DB_PASSWORD"),
+                platformConnections(environment),
+                CONNECTION_WAIT));
     }
 
     @Bean(destroyMethod = "close")
     HikariDataSource tenantDataSource(Environment environment) {
-        var config = pool(
+        return new HikariDataSource(pool(
                 "tenant",
                 require(environment, "LEDGER_DB_URL"),
                 require(environment, "LEDGER_DB_TENANT_USER"),
-                require(environment, "LEDGER_DB_TENANT_PASSWORD"));
-        // No connection is held while there is no tenant work.
-        config.setMinimumIdle(0);
-        return new HikariDataSource(config);
+                require(environment, "LEDGER_DB_TENANT_PASSWORD"),
+                tenantConnections(environment),
+                CONNECTION_WAIT));
+    }
+
+    // Readiness has a connection of its own, so that it does not queue behind posting and take a busy instance out
+    // of service.
+    @Bean(destroyMethod = "close")
+    HikariDataSource readinessDataSource(Environment environment) {
+        return new HikariDataSource(pool(
+                "readiness",
+                require(environment, "LEDGER_DB_URL"),
+                require(environment, "LEDGER_DB_USER"),
+                require(environment, "LEDGER_DB_PASSWORD"),
+                1,
+                Duration.ofSeconds(2)));
+    }
+
+    private static int platformConnections(Environment environment) {
+        return environment.getProperty("LEDGER_DB_POOL_SIZE", Integer.class, DEFAULT_PLATFORM_CONNECTIONS);
+    }
+
+    private static int tenantConnections(Environment environment) {
+        return environment.getProperty("LEDGER_DB_TENANT_POOL_SIZE", Integer.class, DEFAULT_TENANT_CONNECTIONS);
     }
 
     /** The timeouts are those of the architecture, section 7.5. */
-    private static HikariConfig pool(String name, String url, String user, String password) {
+    private static HikariConfig pool(
+            String name, String url, String user, String password, int size, Duration connectionWait) {
         var config = new HikariConfig();
         config.setPoolName(name);
         config.setJdbcUrl(url);
         config.setUsername(user);
         config.setPassword(password);
+        config.setMaximumPoolSize(size);
         // The locking in a posting relies on it: a statement sees what committed before it began.
         // Run on every new connection. Hikari's own isolation setting is skipped when it matches what the first
         // connection had, so it would not hold if the database's default changed afterwards.
@@ -83,8 +114,9 @@ class LedgerConfig {
         config.addDataSourceProperty("connectTimeout", "2");
         config.addDataSourceProperty("socketTimeout", "10");
         config.addDataSourceProperty("tcpKeepAlive", "true");
-        config.setConnectionTimeout(Duration.ofSeconds(2).toMillis());
-        config.setValidationTimeout(Duration.ofSeconds(1).toMillis());
+        config.setConnectionTimeout(connectionWait.toMillis());
+        // Not longer than the wait for a connection, which it is part of.
+        config.setValidationTimeout(Math.min(connectionWait.toMillis(), 1_000));
         config.setMaxLifetime(Duration.ofMinutes(5).toMillis());
         // Start without a database. Readiness reports it, and a database outage must not restart the service.
         config.setInitializationFailTimeout(-1);
@@ -92,17 +124,20 @@ class LedgerConfig {
     }
 
     @Bean
-    PlatformUnitOfWork platformUnitOfWork(@Qualifier("platformDataSource") DataSource dataSource) {
-        return new JooqPlatformUnitOfWork(DSL.using(dataSource, SQLDialect.POSTGRES));
+    PlatformUnitOfWork platformUnitOfWork(
+            @Qualifier("platformDataSource") DataSource dataSource, Environment environment) {
+        return new JooqPlatformUnitOfWork(
+                DSL.using(dataSource, SQLDialect.POSTGRES), platformConnections(environment), CONNECTION_WAIT);
     }
 
     @Bean
-    TenantUnitOfWork tenantUnitOfWork(@Qualifier("tenantDataSource") DataSource dataSource) {
-        return new JooqTenantUnitOfWork(DSL.using(dataSource, SQLDialect.POSTGRES));
+    TenantUnitOfWork tenantUnitOfWork(@Qualifier("tenantDataSource") DataSource dataSource, Environment environment) {
+        return new JooqTenantUnitOfWork(
+                DSL.using(dataSource, SQLDialect.POSTGRES), tenantConnections(environment), CONNECTION_WAIT);
     }
 
     @Bean
-    SchemaVersion schemaVersion(@Qualifier("platformDataSource") DataSource dataSource) {
+    SchemaVersion schemaVersion(@Qualifier("readinessDataSource") DataSource dataSource) {
         return new JooqSchemaVersion(DSL.using(dataSource, SQLDialect.POSTGRES));
     }
 

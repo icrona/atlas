@@ -55,7 +55,7 @@ final class PostingHarness implements AutoCloseable {
     private final ManagedChannel channel;
     private final LedgerServiceBlockingStub stub;
 
-    private PostingHarness() {
+    private PostingHarness(int connections) {
         database = LedgerUnderTest.startDatabase();
         LedgerUnderTest.migrate(database);
         // Before the service opens a connection, so that every session of the platform role has the search path.
@@ -63,7 +63,7 @@ final class PostingHarness implements AutoCloseable {
         ApplicationContextInitializer<GenericApplicationContext> beans = context -> {
             context.registerBean(TraceparentInterceptor.class);
         };
-        ledger = LedgerUnderTest.serve(database, beans);
+        ledger = LedgerUnderTest.serve(database, List.of("--LEDGER_DB_POOL_SIZE=" + connections), beans);
         channel = LedgerUnderTest.channel(ledger);
         var headers = new Metadata();
         headers.put(TraceparentInterceptor.HEADER, TRACEPARENT);
@@ -71,8 +71,14 @@ final class PostingHarness implements AutoCloseable {
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
     }
 
+    // More connections than any test has threads, so that the calls of a concurrency test meet in the database and
+    // not in the queue for a connection.
     static PostingHarness start() {
-        return new PostingHarness();
+        return new PostingHarness(40);
+    }
+
+    static PostingHarness startWithConnections(int connections) {
+        return new PostingHarness(connections);
     }
 
     @Override
@@ -202,6 +208,28 @@ final class PostingHarness implements AutoCloseable {
 
     Connection connect(String role, String password) throws SQLException {
         return LedgerUnderTest.connect(database, role, password);
+    }
+
+    /** Returns once a call of the service is waiting for a lock in the database. */
+    void awaitALockWait() throws SQLException, InterruptedException {
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        // Only a superuser sees what another role's session is waiting for.
+        try (var connection = connect(database.getUsername(), database.getPassword());
+                var statement = connection.createStatement()) {
+            while (true) {
+                try (var result = statement.executeQuery("SELECT count(*) FROM pg_stat_activity"
+                        + " WHERE usename = 'ledger_platform' AND wait_event_type = 'Lock'"
+                        + " AND application_name LIKE '%JDBC%'")) {
+                    assertThat(result.next()).isTrue();
+                    // The test's own sessions of this role never wait.
+                    if (result.getLong(1) > 0) {
+                        return;
+                    }
+                }
+                assertThat(System.nanoTime()).as("a call waited for a lock").isLessThan(deadline);
+                Thread.sleep(20);
+            }
+        }
     }
 
     /** One number, read with the checker role. */

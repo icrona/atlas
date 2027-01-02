@@ -74,6 +74,11 @@ final class LedgerUnderTest {
 
     static ConfigurableApplicationContext serve(
             PostgreSQLContainer database, ApplicationContextInitializer<?>... initializers) {
+        return serve(database, List.of(), initializers);
+    }
+
+    static ConfigurableApplicationContext serve(
+            PostgreSQLContainer database, List<String> settings, ApplicationContextInitializer<?>... initializers) {
         var arguments = new ArrayList<>(List.of(
                 "--LEDGER_DB_URL=" + url(database),
                 "--LEDGER_DB_USER=" + PLATFORM,
@@ -82,6 +87,7 @@ final class LedgerUnderTest {
                 "--LEDGER_DB_TENANT_PASSWORD=" + TENANT_PASSWORD,
                 "--LEDGER_GRPC_PORT=0",
                 "--LEDGER_OPS_PORT=0"));
+        arguments.addAll(settings);
         return new SpringApplicationBuilder(LedgerApplication.class)
                 .initializers(initializers)
                 .run(arguments.toArray(String[]::new));

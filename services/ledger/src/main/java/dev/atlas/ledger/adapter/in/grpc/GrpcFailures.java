@@ -3,6 +3,7 @@ package dev.atlas.ledger.adapter.in.grpc;
 import com.google.protobuf.Any;
 import com.google.rpc.ErrorInfo;
 import dev.atlas.ledger.application.LedgerBusyException;
+import dev.atlas.ledger.application.LedgerOverloadedException;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
 import dev.atlas.ledger.application.MissingPartitionException;
 import dev.atlas.ledger.application.RequestRefusedException;
@@ -32,6 +33,10 @@ final class GrpcFailures {
             case LedgerBusyException busy -> {
                 log.warn("{} gave up waiting in the database", method, busy);
                 yield withCode(Status.Code.ABORTED, "RESOURCE_BUSY", busy.getMessage());
+            }
+            case LedgerOverloadedException overloaded -> {
+                log.warn("{} was turned away: no database connection in time", method);
+                yield withCode(Status.Code.RESOURCE_EXHAUSTED, "OVERLOADED", overloaded.getMessage());
             }
             case LedgerStoreUnavailableException unavailable -> {
                 log.warn("{} could not reach the ledger store", method, unavailable);
