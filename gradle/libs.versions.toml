@@ -10,6 +10,9 @@ protobuf-plugin = "0.10.1"
 archunit = "1.5.1"
 # Stay on 1.9: from 1.10 the engine prints text meant to steer coding tools into ignoring test results.
 jqwik = "1.9.3"
+pitest-plugin = "1.19.0"
+pitest-core = "1.31.1"
+pitest-junit5 = "1.2.3"
 spotless = "8.12.0"
 palantir-java-format = "2.103.0"
 
@@ -43,3 +46,4 @@ spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }
 jooq-codegen = { id = "org.jooq.jooq-codegen-gradle", version.ref = "jooq" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+pitest = { id = "info.solidsoft.pitest", version.ref = "pitest-plugin" }

@@ -32,7 +32,8 @@ Run these from the repository root. You need JDK 25. The tests also need Docker.
 |---|---|
 | `make test-java` | Unit, architecture and integration tests |
 | `make lint-java` | Formatting and architecture rules. No Docker needed. |
-| `./gradlew build` | All of the above, and the jar |
+| `make mutation` | Mutation tests the domain with PIT. No Docker needed. Fails under 85 % killed. |
+| `./gradlew build` | The tests and the formatting check, and the jar |
 | `./gradlew spotlessApply` | Formats the code |
 
 The integration tests start their own PostgreSQL with Testcontainers. If your Docker is not at
