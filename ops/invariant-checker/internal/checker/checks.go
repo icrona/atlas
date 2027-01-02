@@ -36,11 +36,13 @@ var checks = []check{
 	{"entry-postings", "I1", "every entry has at least two postings", query(entryPostings)},
 	{"posting-currency", "I1", "every posting has its account's currency", query(postingCurrency)},
 	{"journal-history", "I2", "no row of a past month's partition was changed, added or removed", journalHistory},
+	{"reversal-pointer", "I2", "every reversal points at its recording, and no entry is reversed twice", query(reversalPointer)},
 	{"account-balance", "I3", "every stored balance equals the sum of the account's postings", query(accountBalance)},
 	{"account-limit", "I3", "no account that may not go below zero is below zero", query(accountLimit)},
 	{"account-definition", "I3 I4", "every account has its type's normal side and limit", query(accountDefinition)},
 	{"books-balance", "I4", "BANK_SAFEGUARDING equals all other accounts, per currency", query(booksBalance)},
 	{"bank-movement", "I4", "every bank reference's net equals its postings on BANK_SAFEGUARDING", query(bankMovement)},
+	{"bank-recording", "I5", "every recording finds its bank reference with a net of zero", query(bankRecording)},
 	{"posting-marketplace", "structure", "every posting has its entry's and its account's marketplace", query(postingMarketplace)},
 	{"entry-answer", "structure", "every entry has exactly one stored answer, with its key and hash", query(entryAnswer)},
 	{"entry-outbox", "structure", "every entry has exactly one outbox row", entryOutbox},
@@ -147,6 +149,60 @@ FROM moved m
 FULL JOIN ledger.bank_movements b ON b.bank_reference = m.bank_reference
 WHERE b.bank_reference IS NULL OR b.net_minor <> coalesce(m.net_minor, 0)
 ORDER BY 1`
+
+// The corrections of the domain model (section 7), repeated on purpose. An entry that touches BANK_SAFEGUARDING and is
+// none of these is a recording, so an unknown kind is held to the stricter rule.
+const corrections = `('payin-reverse', 'settle-reverse', 'recon-writeoff')`
+
+// A bank reference is live while its net is not zero, and only a reference that is not live takes a recording. The
+// entries of a reference all lock BANK_SAFEGUARDING, so their ids are in the order they were posted.
+const bankRecording = `
+WITH moved AS (
+    SELECT e.id AS entry_id, e.bank_reference, e.kind,
+           sum(CASE p.side WHEN 'DEBIT' THEN p.amount_minor ELSE -p.amount_minor END) AS moved_minor
+    FROM ledger.journal_entries e
+    JOIN ledger.postings p ON p.entry_id = e.id
+    JOIN ledger.accounts a ON a.id = p.account_id AND a.type = 'BANK_SAFEGUARDING'
+    GROUP BY e.id, e.bank_reference, e.kind
+), walked AS (
+    SELECT moved.*, coalesce(sum(moved_minor) OVER (
+               PARTITION BY bank_reference ORDER BY entry_id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+           ), 0) AS net_before_minor
+    FROM moved
+)
+SELECT bank_reference, entry_id, kind, net_before_minor
+FROM walked
+WHERE kind NOT IN ` + corrections + ` AND net_before_minor <> 0
+ORDER BY bank_reference, entry_id`
+
+// A reversal kind without a pointer is a reversal too. The entry it points at has no marketplace when it is an
+// unmatched credit, which can be assigned to one later.
+const reversalPointer = `
+WITH reversals AS (
+    SELECT id AS entry_id, reverses_entry_id, bank_reference, marketplace_id,
+           count(reverses_entry_id) OVER (PARTITION BY reverses_entry_id) AS times
+    FROM ledger.journal_entries
+    WHERE reverses_entry_id IS NOT NULL OR kind IN ('payin-reverse', 'settle-reverse')
+), judged AS (
+    SELECT r.entry_id, r.reverses_entry_id, CASE
+        WHEN r.reverses_entry_id IS NULL THEN 'it points at no entry'
+        WHEN o.id IS NULL THEN 'the entry it points at is not in the journal'
+        WHEN o.kind IN ` + corrections + ` OR NOT EXISTS (
+            SELECT 1 FROM ledger.postings p
+            JOIN ledger.accounts a ON a.id = p.account_id AND a.type = 'BANK_SAFEGUARDING'
+            WHERE p.entry_id = o.id) THEN 'the entry it points at is not a recording'
+        WHEN o.bank_reference IS DISTINCT FROM r.bank_reference THEN 'the recording has another bank reference'
+        WHEN o.marketplace_id IS NOT NULL AND o.marketplace_id IS DISTINCT FROM r.marketplace_id
+            THEN 'the recording has another marketplace'
+        WHEN r.times > 1 THEN 'the recording is reversed more than once'
+    END AS problem
+    FROM reversals r
+    LEFT JOIN ledger.journal_entries o ON o.id = r.reverses_entry_id
+)
+SELECT entry_id, reverses_entry_id, problem
+FROM judged
+WHERE problem IS NOT NULL
+ORDER BY entry_id`
 
 // A platform account has no marketplace and takes the postings of any entry.
 const postingMarketplace = `

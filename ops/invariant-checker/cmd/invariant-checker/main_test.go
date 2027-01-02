@@ -164,6 +164,100 @@ func TestBankMovementWithAnotherNet(t *testing.T) {
 	d.onlyFails(t, d.env(), "bank-movement", "BANK-2", "2001", "2000")
 }
 
+// correct posts an entry as the ledger posts a correction: with its kind, and for a reversal the entry it reverses.
+func (d database) correct(t *testing.T, e entry, kind string, reverses any) {
+	t.Helper()
+	d.post(t, e)
+	execute(t, d.admin, "UPDATE ledger.journal_entries SET kind = $1, reverses_entry_id = $2 WHERE id = $3",
+		kind, reverses, e.id())
+}
+
+func (d database) post(t *testing.T, e entry) {
+	t.Helper()
+	if err := post(context.Background(), d.admin, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// reversalOf takes money off a seller's pending balance and the bank account, as a pay-in reversal does.
+func reversalOf(n int, marketplace, bankReference, pending string, amount int64) entry {
+	return entry{n, thisMonth, marketplace, bankReference,
+		[]line{{pending, "DEBIT", amount}, {safeguarding, "CREDIT", amount}}}
+}
+
+// recordingOf is a pay-in of the first marketplace's seller.
+func recordingOf(n int, bankReference string, amount int64) entry {
+	return entry{n, thisMonth, marketplace1, bankReference,
+		[]line{{safeguarding, "DEBIT", amount}, {pending1, "CREDIT", amount}}}
+}
+
+func TestSecondRecordingOfALiveBankReference(t *testing.T) {
+	d := newDatabase(t)
+	// Balances, net, answer and event are all as the ledger writes them. Only the rule of the recording is broken.
+	second := recordingOf(firstFree, "BANK-3", 5000)
+	d.post(t, second)
+
+	result := d.onlyFails(t, d.env(), "bank-recording", "BANK-3", second.id(), "5000")
+	if result.Violations != 1 {
+		t.Errorf("violations %d", result.Violations)
+	}
+}
+
+func TestRecordingAfterACorrection(t *testing.T) {
+	d := newDatabase(t)
+	d.correct(t, reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000), "payin-reverse",
+		entryUUID(thisMonth, payinSecond))
+	d.post(t, recordingOf(firstFree+1, "BANK-3", 5000))
+	// An unmatched credit has no marketplace, and the one it was assigned to reverses it.
+	d.correct(t, reversalOf(firstFree+2, marketplace1, "BANK-4", pending1, 700), "payin-reverse",
+		entryUUID(thisMonth, unmatched))
+
+	if report, code := d.report(t, d.env()); code != exitPassed {
+		t.Fatalf("exit %d: %+v", code, report.Checks)
+	}
+}
+
+func TestReversalWithAWrongPointer(t *testing.T) {
+	for name, c := range map[string]struct {
+		reversal entry
+		reverses any
+		problem  string
+	}{
+		"no pointer": {reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000), nil,
+			"it points at no entry"},
+		"not a recording": {reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000),
+			entryUUID(thisMonth, release), "the entry it points at is not a recording"},
+		"another bank reference": {reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000),
+			entryUUID(closedMonth, payinClosedMonth), "the recording has another bank reference"},
+		// One marketplace takes back another's pay-in out of its own seller's balance.
+		"another marketplace": {reversalOf(firstFree, marketplace1, "BANK-2", pending1, 2000),
+			entryUUID(closedMonth, payinOtherMarketplace), "the recording has another marketplace"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDatabase(t)
+			d.correct(t, c.reversal, "payin-reverse", c.reverses)
+
+			d.onlyFails(t, d.env(), "reversal-pointer", c.reversal.id(), c.problem)
+		})
+	}
+}
+
+func TestEntryReversedTwice(t *testing.T) {
+	d := newDatabase(t)
+	reversed := entryUUID(thisMonth, payinSecond)
+	first := reversalOf(firstFree, marketplace1, "BANK-3", pending1, 5000)
+	second := reversalOf(firstFree+2, marketplace1, "BANK-3", pending1, 5000)
+	d.correct(t, first, "payin-reverse", reversed)
+	d.post(t, recordingOf(firstFree+1, "BANK-3", 5000))
+	d.correct(t, second, "payin-reverse", reversed)
+
+	result := d.onlyFails(t, d.env(), "reversal-pointer", first.id(), second.id(), reversed,
+		"the recording is reversed more than once")
+	if result.Violations != 2 {
+		t.Errorf("violations %d", result.Violations)
+	}
+}
+
 func TestPostingWithoutItsEntrysMarketplace(t *testing.T) {
 	d := newDatabase(t)
 	// The database accepts this: a foreign key with a null column checks nothing.
@@ -244,10 +338,12 @@ func TestChangeToAClosedMonth(t *testing.T) {
 	env := d.env()
 	env[stateFileVar] = filepath.Join(t.TempDir(), "journal.json")
 
-	// The first run records, and the next finds the same. A change to an open month is not history.
-	for range 2 {
-		if report, code := d.report(t, env); code != exitPassed {
-			t.Fatalf("exit %d: %+v", code, report.Checks)
+	// The first run records, and has nothing to compare with. The next finds the same. A change to an open month is
+	// not history.
+	for _, want := range []checker.Status{checker.Skipped, checker.Pass} {
+		report, code := d.report(t, env, "--check", "journal-history")
+		if code != exitPassed || report.Checks[0].Status != want {
+			t.Fatalf("exit %d, want %s: %+v", code, want, report.Checks)
 		}
 		execute(t, d.admin, "UPDATE ledger.journal_entries SET reason = 'x' WHERE id = $1", entryUUID(thisMonth, release))
 	}
@@ -257,6 +353,27 @@ func TestChangeToAClosedMonth(t *testing.T) {
 	// Twice: a failed run does not take the change as the new truth.
 	for range 2 {
 		d.onlyFails(t, env, "journal-history", partitionName("journal_entries", closedMonth), "a row was changed")
+	}
+}
+
+func TestNoClosedMonthToCompare(t *testing.T) {
+	d := newDatabase(t)
+	env := d.env()
+	env[stateFileVar] = filepath.Join(t.TempDir(), "journal.json")
+	execute(t, d.admin, "TRUNCATE ledger."+partitionName("journal_entries", closedMonth)+", ledger."+
+		partitionName("postings", closedMonth)+" CASCADE")
+
+	// Also the second run: the first left a record, and the record holds no month.
+	for range 2 {
+		report, code := d.report(t, env, "--check", "journal-history")
+		if code != exitPassed || !report.OK || report.Checks[0].Status != checker.Skipped ||
+			!strings.Contains(report.Checks[0].Note, "nothing was compared") {
+			t.Fatalf("exit %d: %+v", code, report.Checks)
+		}
+	}
+	got := invoke(env, "--check", "journal-history")
+	if !strings.Contains(got.stdout, "No check failed: 0 passed, 0 failed, 1 skipped.") {
+		t.Errorf("summary:\n%s", got.stdout)
 	}
 }
 
