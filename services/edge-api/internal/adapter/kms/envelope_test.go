@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awskms "github.com/aws/aws-sdk-go-v2/service/kms"
 
 	"github.com/icrona/atlas/services/edge-api/internal/app"
@@ -18,9 +19,9 @@ type fake struct {
 	down bool
 }
 
-func (f *fake) GenerateDataKey(context.Context, *awskms.GenerateDataKeyInput, ...func(*awskms.Options),
+func (f *fake) GenerateDataKey(_ context.Context, in *awskms.GenerateDataKeyInput, _ ...func(*awskms.Options),
 ) (*awskms.GenerateDataKeyOutput, error) {
-	if f.down {
+	if f.down || aws.ToString(in.KeyId) != "alias/x" {
 		return nil, errors.New("down")
 	}
 	key := make([]byte, 32)
@@ -31,8 +32,8 @@ func (f *fake) GenerateDataKey(context.Context, *awskms.GenerateDataKeyInput, ..
 
 func (f *fake) Decrypt(_ context.Context, in *awskms.DecryptInput, _ ...func(*awskms.Options),
 ) (*awskms.DecryptOutput, error) {
-	if f.down {
-		return nil, errors.New("down")
+	if f.down || aws.ToString(in.KeyId) != "alias/x" {
+		return nil, errors.New("down, or not the configured key")
 	}
 	return &awskms.DecryptOutput{Plaintext: bytes.Clone(f.keys[in.CiphertextBlob[0]])}, nil
 }
