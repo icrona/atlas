@@ -132,6 +132,7 @@ jobs:
           cache-dependency-path: |
             services/edge-api/go.sum
             ops/invariant-checker/go.sum
+            ops/loadgen/go.sum
       - name: Check formatting, lint and import boundaries
         run: make lint-go
       - name: Run the tests
