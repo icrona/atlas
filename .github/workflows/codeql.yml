@@ -2,8 +2,8 @@
 name: codeql
 
 on:
+  # No branch filter, so that stacked pull requests are scanned too.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   schedule:
