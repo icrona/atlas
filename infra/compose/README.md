@@ -40,7 +40,7 @@ without a LocalStack token for now: it says whether it started `cloud`. `make up
 
 ## Start order
 
-1. `postgres` starts. On an empty volume it creates the `ledger` database and its two roles.
+1. `postgres` starts. On an empty volume it creates the `ledger` database and its four roles.
 2. `ledger-migrate` applies the migrations under the migrator role, and exits.
 3. `ledger` starts only after the migration succeeded.
 4. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
