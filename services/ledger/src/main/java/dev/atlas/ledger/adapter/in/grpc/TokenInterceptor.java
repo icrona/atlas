@@ -44,7 +44,7 @@ public final class TokenInterceptor implements ServerInterceptor {
         try {
             token = verifier.verify(bearer(headers));
         } catch (InvalidTokenException e) {
-            log.warn("{} refused: {}", method.getBareMethodName(), e.getMessage());
+            log.info("{} refused: {}", method.getBareMethodName(), e.getMessage());
             // The caller is told no more than that: the reason is in the log.
             return refuse(
                     call,
