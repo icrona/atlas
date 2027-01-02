@@ -12,7 +12,12 @@ RUN java /tmp/Download.java "https://repo1.maven.org/maven2/io/opentelemetry/jav
 
 FROM eclipse-temurin:25.0.5.1_2-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 WORKDIR /src
-# The build files first, so that a change to the code does not download Gradle and the plugins again.
+# Gradle itself first, in a layer of its own: only a change to the wrapper downloads it again. The checksum of the
+# distribution, the timeout and the retries are in gradle-wrapper.properties.
+COPY gradlew ./
+COPY gradle/wrapper/ gradle/wrapper/
+RUN ./gradlew --no-daemon --version
+# Then the build files, so that a change to the code does not download the plugins again.
 COPY gradlew settings.gradle.kts gradle.properties versions.env ./
 COPY gradle/ gradle/
 COPY services/ledger/build.gradle.kts services/ledger/
