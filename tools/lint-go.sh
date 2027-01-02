@@ -9,6 +9,7 @@ root=$(git rev-parse --show-toplevel)
 checker=$root/ops/invariant-checker
 module=$root/services/edge-api
 loadgen=$root/ops/loadgen
+banksim=$root/sim/bank-sim
 
 # Format and vet, then fetch the modules: the linter runs with no network.
 prepare() {
@@ -26,6 +27,7 @@ prepare() {
 
 prepare "$checker"
 prepare "$loadgen"
+prepare "$banksim"
 prepare "$module"
 
 modcache=$(go env GOMODCACHE)
@@ -43,6 +45,7 @@ golangci() {
 echo "golangci-lint"
 golangci "$checker"
 golangci "$loadgen"
+golangci "$banksim"
 golangci "$module"
 
 # The proof that the boundary rule fails: a copy of the module with a wrong import in each layer must not pass.
@@ -55,26 +58,41 @@ for adapter in internal/adapter/*/; do
   fi
 done
 
-copy=$(mktemp -d "$root/tmp/boundaries.XXXXXX")
-trap 'rm -rf "$copy"' EXIT
-cp -R go.mod go.sum .golangci.yml cmd internal "$copy/"
-cp -R testdata/boundaries/. "$copy/"
+copies=$(mktemp -d "$root/tmp/boundaries.XXXXXX")
+trap 'rm -rf "$copies"' EXIT
 
-if output=$(golangci "$copy" 2>&1); then
-  echo "The linter passed code with wrong imports." >&2
-  exit 1
-fi
-while read -r rule file; do
-  if ! grep -q "$file.*not allowed from list '$rule'" <<<"$output"; then
-    printf "Rule '%s' did not refuse %s. The linter said:\n%s\n" "$rule" "$file" "$output" >&2
+# refuses <module>: reads "rule file" lines, and expects the linter to refuse each file of the module's fixtures.
+refuses() {
+  local copy output rule file
+  copy=$copies/$(basename "$1")
+  mkdir "$copy"
+  (cd "$1" && cp -R go.mod go.sum .golangci.yml cmd internal "$copy/" && cp -R testdata/boundaries/. "$copy/")
+
+  if output=$(golangci "$copy" 2>&1); then
+    echo "The linter passed code with wrong imports in ${1#"$root"/}." >&2
     exit 1
   fi
-done <<'RULES'
+  while read -r rule file; do
+    if ! grep -q "$file.*not allowed from list '$rule'" <<<"$output"; then
+      printf "Rule '%s' did not refuse %s. The linter said:\n%s\n" "$rule" "$file" "$output" >&2
+      exit 1
+    fi
+  done
+}
+
+refuses "$module" <<'RULES'
 domain internal/domain/wrong/wrong.go
 app internal/app/wrong/wrong.go
 app internal/app/wrong/transport.go
 adapter-http internal/adapter/http/wrong/wrong.go
 adapter-grpc internal/adapter/grpc/wrong/wrong.go
 adapter-telemetry internal/adapter/telemetry/wrong/wrong.go
+RULES
+# bank-sim is a simple layered program, not a hexagon: api and delivery, then store, then bank.
+refuses "$banksim" <<'RULES'
+bank internal/bank/wrong/wrong.go
+store internal/store/wrong/wrong.go
+delivery internal/delivery/wrong/wrong.go
+api internal/api/wrong/wrong.go
 RULES
 echo "The wrong imports were refused."

@@ -60,6 +60,8 @@ same GO_VERSION ops/invariant-checker/go.mod 's/^go ([0-9.]+)$/\1/p'
 same GO_VERSION ops/invariant-checker/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
 same GO_VERSION ops/loadgen/go.mod 's/^go ([0-9.]+)$/\1/p'
 same GO_VERSION ops/loadgen/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
+same GO_VERSION sim/bank-sim/go.mod 's/^go ([0-9.]+)$/\1/p'
+same GO_VERSION sim/bank-sim/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
 # The Java images are tagged with the full release; versions.env names the major version.
 same JDK_VERSION services/ledger/Dockerfile 's/^FROM eclipse-temurin:([0-9]+)[._-].*/\1/p'
 same JDK_VERSION services/ledger/build.gradle.kts 's/.*JavaLanguageVersion\.of\(([0-9]+)\).*/\1/p'
