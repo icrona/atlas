@@ -1,0 +1,29 @@
+few-sellers run, measured 15:10:39 to 15:11:50 UTC. Increases are over 90 s and are estimates.
+increase(rpc_server_duration_milliseconds_count{job="ledger",rpc_method="PostEntry"}[90s])
+    rpc_grpc_status_code=0 364.4
+    rpc_grpc_status_code=1 31.1
+    rpc_grpc_status_code=10 101.5
+    rpc_grpc_status_code=8 199.5
+max_over_time(db_client_connections_usage{job="ledger",pool_name="platform",state="used"}[90s])
+    pool_name=platform,state=used 7.0
+max_over_time(db_client_connections_pending_requests{job="ledger",pool_name="platform"}[90s])
+    pool_name=platform 0.0
+max_over_time(atlas_trial_balance_difference_minor[90s])
+    currency=SGD 0.0
+metric names that contain "deadlock"
+    none
+
+default-sellers run, measured 15:12:14 to 15:13:29 UTC.
+increase(rpc_server_duration_milliseconds_count{job="ledger",rpc_method="PostEntry"}[90s])
+    rpc_grpc_status_code=0 1795.8
+    rpc_grpc_status_code=1 9.6
+    rpc_grpc_status_code=10 33.7
+    rpc_grpc_status_code=8 67.4
+max_over_time(db_client_connections_usage{job="ledger",pool_name="platform",state="used"}[90s])
+    pool_name=platform,state=used 7.0
+max_over_time(db_client_connections_pending_requests{job="ledger",pool_name="platform"}[90s])
+    pool_name=platform 0.0
+max_over_time(atlas_trial_balance_difference_minor[90s])
+    currency=SGD 0.0
+metric names that contain "deadlock"
+    none

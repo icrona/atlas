@@ -14,9 +14,7 @@ class AdvisoryLocksTest {
 
     @Test
     void oneSessionHoldsALockUntilItEndsAndNamesItself() throws SQLException, InterruptedException {
-        var image = DockerImageName.parse(System.getProperty("atlas.postgres.image"))
-                .asCompatibleSubstituteFor("postgres");
-        try (var database = new PostgreSQLContainer(image)) {
+        try (var database = postgres()) {
             database.start();
             try (var first = locks(database, "first");
                     var second = locks(database, "second")) {
@@ -39,7 +37,9 @@ class AdvisoryLocksTest {
 
                 // The session is gone, and with it the lock: asking says so, and the other takes it.
                 assertThat(second.tryHold(3)).isTrue();
-                assertThatThrownBy(() -> first.tryHold(3)).isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> first.tryHold(3))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessage("The session of the leader locks is gone");
                 assertThat(first.tryHold(3)).isFalse();
                 second.releaseAll();
                 // The server ends the session a moment after the client has closed it.
@@ -52,6 +52,31 @@ class AdvisoryLocksTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aServerThatIsSilentIsNotReportedAsAnEndedSession() throws SQLException {
+        try (var database = postgres()) {
+            database.start();
+            try (var locks = locks(database, "silent")) {
+                assertThat(locks.tryHold(3)).isTrue();
+                var docker = database.getDockerClient();
+                docker.pauseContainerCmd(database.getContainerId()).exec();
+                try {
+                    assertThatThrownBy(() -> locks.tryHold(3))
+                            .isInstanceOf(SQLException.class)
+                            .hasMessage("The session of the leader locks did not answer in 2 s");
+                } finally {
+                    docker.unpauseContainerCmd(database.getContainerId()).exec();
+                }
+            }
+        }
+    }
+
+    private static PostgreSQLContainer postgres() {
+        var image = DockerImageName.parse(System.getProperty("atlas.postgres.image"))
+                .asCompatibleSubstituteFor("postgres");
+        return new PostgreSQLContainer(image);
     }
 
     private static AdvisoryLocks locks(PostgreSQLContainer database, String name) {

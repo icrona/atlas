@@ -15,6 +15,7 @@
 !services/payments/entrypoint.sh
 !libs/java/build.gradle.kts
 !libs/java/src/main/
+!services/ledger/Download.java
 !contracts/buf.gen.yaml
 !contracts/buf.yaml
 !contracts/openapi/

@@ -1,0 +1,83 @@
+{
+  "tool": "loadgen",
+  "go_version": "go1.27.5",
+  "platform": "linux/amd64",
+  "cpus": 4,
+  "ledger_address": "ledger:9090",
+  "started_at": "2027-01-02T15:10:44.929051594Z",
+  "ended_at": "2027-01-02T15:11:46.7262337Z",
+  "settings": {
+    "marketplaces": 1,
+    "sellers_per_marketplace": 4,
+    "clients": [
+      8
+    ],
+    "count": 0,
+    "retries": 1,
+    "hot_share": 1,
+    "replay_share": 0,
+    "refusal_share": 0,
+    "duration_seconds": 60,
+    "warmup_seconds": 0,
+    "deadline_seconds": 3
+  },
+  "method": "Closed loop: a client sends its next call only after the answer to the one before. While the ledger is slow, fewer calls are sent, so slow periods are under-represented in the percentiles (coordinated omission). They describe the latency at this number of clients, not at a fixed arrival rate.",
+  "balance_check": "Not checked here: payments may not read balances. Every answer is checked against its request and every replay against its first answer. Run invariant-checker after the run.",
+  "steps": [
+    {
+      "clients": 8,
+      "started_at": "2027-01-02T15:10:45.437212078Z",
+      "ended_at": "2027-01-02T15:11:46.725767097Z",
+      "interrupted": false,
+      "measured_seconds": 61.288549972,
+      "entries_per_second": 2.773764431980613,
+      "counts": {
+        "posted": 170,
+        "replayed": 0,
+        "refused": 0,
+        "retried": 0,
+        "shed": 171,
+        "failed": 116
+      },
+      "hot_share_of_posted": 1,
+      "latency_ms": {
+        "samples": 170,
+        "p50": 1279.999,
+        "p90": 2336.767,
+        "p99": 2635.775,
+        "p999": 2715.647,
+        "max": 2715.647
+      },
+      "lock_waits": {
+        "samples": 604,
+        "failed_samples": 0,
+        "interval_ms": 101.46289182450332,
+        "active_sessions_mean": 6.746688741721854,
+        "waiting_sessions_mean": 6.6655629139072845,
+        "waiting_sessions_max": 7,
+        "estimated_wait_seconds": 408.48960248545035,
+        "estimated_wait_ms_per_posted_entry": 2402.880014620296,
+        "waiting_samples_by_event": {
+          "transactionid": 1470,
+          "tuple": 2556
+        }
+      },
+      "errors": 116,
+      "error_examples": [
+        "payin:lg-IUFOQQOM3Z-0-0-2: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-2-3: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-5-2: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-6-2: rpc error: code = DeadlineExceeded desc = context deadline exceeded",
+        "payin:lg-IUFOQQOM3Z-0-1-2: rpc error: code = DeadlineExceeded desc = context deadline exceeded",
+        "payin:lg-IUFOQQOM3Z-0-3-3: rpc error: code = DeadlineExceeded desc = context deadline exceeded",
+        "payin:lg-IUFOQQOM3Z-0-0-3: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-4-7: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-3-4: rpc error: code = Aborted desc = The ledger is busy, send the call again",
+        "payin:lg-IUFOQQOM3Z-0-1-3: rpc error: code = Aborted desc = The ledger is busy, send the call again"
+      ]
+    }
+  ],
+  "errors": 116,
+  "interrupted": false,
+  "ok": false
+}

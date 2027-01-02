@@ -28,8 +28,8 @@ the [outbox relay](#outbox-relay) publishes it.
 
 ### Not built yet
 
-- **Load tool** (its own slice).
-- **Keys from Secrets Manager.**
+- **Alerts and dashboards** (milestone 5), and a deadlock counter
+  ([why](../../docs/postmortems/2027-01-02-reversed-lock-order.md)).
 
 ## Who may call
 
