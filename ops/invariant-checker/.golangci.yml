@@ -1,0 +1,28 @@
+# Run with "make lint-go". The golangci-lint image is pinned in versions.env.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - noctx
+  settings:
+    depguard:
+      # The checker shares no code with what it checks (ADR-0017): the standard library, the database driver, the
+      # protobuf wire format and itself, nothing else.
+      rules:
+        independent:
+          list-mode: strict
+          files: ["!$test"]
+          allow:
+            - $gostd
+            - github.com/icrona/atlas/ops/invariant-checker
+            - github.com/jackc/pgx/v5
+            - google.golang.org/protobuf/encoding/protowire
+
+formatters:
+  enable:
+    - gofmt

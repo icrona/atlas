@@ -19,7 +19,9 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: gomod
-    directory: /services/edge-api
+    directories:
+      - /ops/invariant-checker
+      - /services/edge-api
     schedule:
       interval: weekly
     groups:
@@ -39,6 +41,7 @@ updates:
   # The FROM lines of the Dockerfiles. infra/terraform takes its image from versions.env.
   - package-ecosystem: docker
     directories:
+      - /ops/invariant-checker
       - /services/edge-api
       - /services/ledger
       - /web

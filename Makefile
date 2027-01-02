@@ -6,7 +6,7 @@ BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo or
 
 .DEFAULT_GOAL := help
 .PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java mutation lint-go lint-web lint-e2e lint-terraform \
-	lint-ci lint-env pins breaking e2e generate generate-java generate-go generate-web
+	lint-ci lint-env pins breaking invariants e2e generate generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
@@ -38,6 +38,9 @@ smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
 trace-check: ## Check that one request is one trace across both services and the database (after "make up")
 	tools/trace-check.sh
 
+invariants: ## Recompute the ledger's invariants on the running stack; fails on a violation (ARGS=--json)
+	tools/compose.sh --profile tools run --rm --no-deps --build invariant-checker $(ARGS)
+
 # Says what is missing, instead of "command not found".
 need-npm = @command -v npm >/dev/null || { echo "This needs Node $(NODE_VERSION) and npm. See README.md, Prerequisites." >&2; exit 1; }
 need-go = @command -v go >/dev/null || { echo "This needs Go $(GO_VERSION). See README.md, Prerequisites." >&2; exit 1; }
@@ -52,6 +55,8 @@ mutation: ## Mutation test the ledger domain (needs JDK $(JDK_VERSION)); fails u
 
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
+	# -count=1: its tests read the ledger's migrations, outside the module, which the test cache does not watch.
+	cd ops/invariant-checker && go test -race -count=1 ./...
 
 lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
