@@ -30,6 +30,12 @@ public record JournalEntry(
      */
     static final int MAX_BANK_REFERENCE_LENGTH = 128;
 
+    /**
+     * One statement writes an entry while its accounts are locked, and a statement has a time limit. An entry too large
+     * for it could never be posted.
+     */
+    static final int MAX_POSTINGS = 100;
+
     public JournalEntry {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(marketplaceId, "marketplaceId");
@@ -67,6 +73,7 @@ public record JournalEntry(
 
     private static void checkBalance(List<Posting> postings) {
         check(postings.size() >= 2, "An entry has at least two postings");
+        check(postings.size() <= MAX_POSTINGS, "An entry has at most " + MAX_POSTINGS + " postings");
         var currency = postings.getFirst().amount().currency();
         long debits = 0;
         long credits = 0;

@@ -74,6 +74,7 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 - The one statement is made of data-modifying common table expressions: balances, entry, postings, bank net, answer,
   event. Their order is the order of its table locks, which making a month relies on
   ([why](#making-a-month-while-posting)). [The measurements](../../docs/deep-dives/hot-accounts.md).
+- An entry has two to 100 postings. One statement writes it under the account locks, and a statement has 5 seconds.
 - A stored answer is returned after `confirmed_at` is written and committed.
 - Too little money is stored as the key's answer. No other refusal is stored, and none leaves a row behind.
 - Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is made from a

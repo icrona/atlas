@@ -1,20 +1,28 @@
 package dev.atlas.ledger.integration;
 
+import static dev.atlas.ledger.integration.PostingHarness.BANK;
+import static dev.atlas.ledger.integration.PostingHarness.credit;
+import static dev.atlas.ledger.integration.PostingHarness.debit;
 import static dev.atlas.ledger.integration.PostingHarness.failureOf;
 import static dev.atlas.ledger.integration.PostingHarness.payin;
 import static dev.atlas.ledger.integration.PostingHarness.reasonOf;
 import static dev.atlas.ledger.integration.PostingHarness.reference;
+import static dev.atlas.ledger.integration.PostingHarness.request;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atlas.contracts.ledger.v1.Entry;
 import dev.atlas.contracts.ledger.v1.PostEntryRequest;
 import dev.atlas.contracts.ledger.v1.PostEntryResponse;
+import dev.atlas.contracts.ledger.v1.Posting;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -163,6 +171,28 @@ class PostingLockTest {
 
         assertThat(second.get(30, TimeUnit.SECONDS).hasEntry()).isTrue();
         assertThat(harness.balance(seller)).isEqualTo(1);
+    }
+
+    // The most postings an entry may have, each on its own account, so the most rows that one statement writes.
+    @Test
+    void anEntryWithTheMostPostingsIsPostedWellInsideTheStatementTimeout() {
+        var postings = new ArrayList<Posting>();
+        postings.add(debit(BANK, 99));
+        for (int i = 0; i < 99; i++) {
+            postings.add(credit(harness.open(shop, "SELLER_PENDING"), 1));
+        }
+        var bankReference = reference();
+        var entry = request("payin", shop, postings.toArray(Posting[]::new))
+                .setBankReference(bankReference)
+                .build();
+
+        var started = System.nanoTime();
+        Entry posted = harness.entry(entry);
+        var took = Duration.ofNanos(System.nanoTime() - started);
+
+        assertThat(posted.getPostingsList()).isEqualTo(postings);
+        // The statement timeout is 5 seconds.
+        assertThat(took).isLessThan(Duration.ofMillis(2_500));
     }
 
     private CompletableFuture<PostEntryResponse> post(PostEntryRequest request) {

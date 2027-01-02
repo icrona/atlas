@@ -215,7 +215,7 @@ An aggregate is a cluster of objects changed together, in one transaction, throu
 
 The rules of a journal entry:
 
-- It has at least two postings.
+- It has at least two postings and at most 100.
 - Debits equal credits (I1).
 - It has one currency.
 - Amounts are above zero. A posting of zero is left out.
