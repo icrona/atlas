@@ -8,5 +8,9 @@ dependencyResolutionManagement {
     }
 }
 
+// Shared technical code, with no domain code (ADR-0023). The name says which language it is.
+include("libs-java")
+project(":libs-java").projectDir = file("libs/java")
+
 include("ledger")
 project(":ledger").projectDir = file("services/ledger")

@@ -19,15 +19,16 @@ Failures carry a detail code in a `google.rpc.ErrorInfo`
 - A month with no partition, and a database that cannot be reached, answer `UNAVAILABLE`.
 - No database connection within 250 ms answers `RESOURCE_EXHAUSTED`, which callers do not retry.
 - A call whose deadline has passed answers `DEADLINE_EXCEEDED` and does nothing.
+- A call above the cap on calls in flight answers `RESOURCE_EXHAUSTED` with `OVERLOADED`, before anything is done for
+  it ([limits](#limits-on-connections-and-calls)).
 
 The first migration creates the `accounts` table and three platform accounts. Later ones create the journal, the stored
-answers, the bank movements and the outbox, with their privileges. Posting writes one outbox row for each entry. The
-rows stay unpublished.
+answers, the bank movements and the outbox, with their privileges. Posting writes one outbox row for each entry, and
+the [outbox relay](#outbox-relay) publishes it.
 
 ### Not built yet
 
-- **Outbox relay** (milestone 3).
-- **A production key for `payments`** (milestone 3). Only the development key exists.
+- **A production key for `payments`** (milestone 3a). Only the development key exists.
 - **Alerts and dashboards** (milestone 5), and a deadlock counter
   ([why](../../docs/postmortems/2027-01-02-reversed-lock-order.md)).
 
@@ -67,6 +68,32 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 - In tests, [`TestTokens`](src/test/java/dev/atlas/ledger/integration/TestTokens.java) mints tokens:
   `TestTokens.from("payments").marketplace(shop).sign()`, or `asTheRightCaller()` on a stub.
 
+## Limits on connections and calls
+
+- A connection is ended after 5 minutes (`LEDGER_GRPC_MAX_CONNECTION_AGE`), so that clients spread over the instances
+  again. gRPC shifts the age by up to a tenth. Calls in flight finish first, within 30 seconds, and no call fails.
+- At most 100 calls are in flight at once (`LEDGER_GRPC_MAX_CALLS_IN_FLIGHT`). The cap stands before the token check.
+  Health checks are not counted.
+- A call that is let in waits at most 250 ms for a database connection.
+
+## Outbox relay
+
+Publishes each `EntryPosted` row to `ledger.entries.v1`, keyed by the entry id
+([the shared relay and its rules](../../libs/java/README.md#the-outbox-relay)).
+
+- **Off unless `LEDGER_KAFKA_BOOTSTRAP_SERVERS` is set.** Without it the rows wait.
+- The topic must exist: the ledger does not create it.
+- It is job number 3 of the leader locks. Its session is its own, named `ledger:outbox-relay:<host name>` in
+  `application_name`.
+- It reads and marks on the pool of `ledger_platform`, in transactions of their own. It holds no connection while it
+  sends.
+- Kafka being down does not stop posting, and does not change readiness.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `atlas_outbox_oldest_unpublished_age_seconds` | | Age of the oldest row taken to be published; 0 with none, no value before the first read. The leader only. |
+| `atlas_leader_lock_changes_total` | `job` = `outbox-relay` | Times this instance took or lost the lead |
+
 ## How an entry is posted
 
 - One transaction of the platform unit of work. Locks are taken in one order: the key (an advisory lock), the accounts in
@@ -95,9 +122,10 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 
 Both run on the leader only ([architecture, section 7.2](../../docs/03-architecture.md#72-rules-for-more-than-one-instance)).
 
-- Each instance keeps one database session of `ledger_platform`, outside the pools, for its locks.
+- Each instance keeps one database session of `ledger_platform`, outside the pools, for the locks of these jobs. The
+  relay has another.
 - Each job has a session-level advisory lock. Its key is the pair `(0x41544C53, n)`: 1 for the trial balance, 2 for the
-  partitions. A pair cannot collide with the single keys that posting uses.
+  partitions, 3 for the relay. A pair cannot collide with the single keys that posting uses.
 - An instance that does not lead asks again every 5 seconds. One that takes the lead runs the job at once.
 - A stop, or the end of the session, frees the locks.
 - The jobs' work uses the pool of `ledger_platform`. A run that gets no connection in time (250 ms by default) is left out and
@@ -156,6 +184,7 @@ No rules are wired: dashboards and alerts are milestone 5. The rules the
 | `adapter.in.scheduler` | The scheduled jobs and their metrics |
 | `adapter.out.postgres` | PostgreSQL through jOOQ, and the Flyway migration step |
 | `adapter.out.telemetry` | The current span, through the OpenTelemetry API |
+| `adapter.out.kafka` | Where the events go, and each one's key and name |
 | `adapter.contract` | An entry as the contracts write it, for answers and events |
 | `config` | Wiring and the entry point |
 
@@ -172,11 +201,11 @@ Run these from the repository root. You need JDK 25. The tests also need Docker.
 |---|---|
 | `make test-java` | Unit, architecture and integration tests |
 | `make lint-java` | Formatting and architecture rules. No Docker needed. |
-| `make mutation` | Mutation tests the domain with PIT. No Docker needed. Fails under 85 % killed. |
+| `make mutation` | Mutation tests the domain, and the token rules of `libs/java`, with PIT. No Docker needed. Fails under 85 % killed. |
 | `./gradlew build` | The tests and the formatting check, and the jar |
 | `./gradlew spotlessApply` | Formats the code |
 
-The integration tests start their own PostgreSQL with Testcontainers. If your Docker is not at
+The integration tests start their own PostgreSQL and Kafka with Testcontainers. If your Docker is not at
 `/var/run/docker.sock`, as with Colima, say where it is:
 
 ```sh
@@ -248,12 +277,13 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 |---|---|---|
 | `ledger_migrator` | The migration step only | Owns the `ledger` database and schema |
 | `ledger_tenant` | The service, for work of one marketplace | Read accounts and journal rows of that marketplace. No writes. |
-| `ledger_platform` | The service, for all other work | Read and insert. Update only balances, bank nets and `confirmed_at`. Create partitions. |
+| `ledger_platform` | The service, for all other work | Read and insert. Update only balances, bank nets, `confirmed_at`, and `taken_at` and `published_at` of the outbox. Create partitions. |
 | `ledger_checker` | The invariant checker | Read |
 
 - No runtime role can update or delete a journal row, or change the schema.
 - The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and one connection of
-  `ledger_platform` for readiness and one for the leader locks.
+  `ledger_platform` for readiness, one for the leader locks of the jobs (`ledger:trial-balance,journal-partitions:<host name>`) and, with Kafka, one for
+  the relay's.
 - Every connection is read committed, which the locking relies on.
 - [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
   It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,
@@ -308,6 +338,9 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `LEDGER_TRIAL_BALANCE_INTERVAL` | Service, optional | How often the trial balance runs. Default `60s` |
 | `LEDGER_PARTITION_INTERVAL` | Service, optional | How often the partitions are checked. Default `1h` |
 | `LEDGER_LEADER_RETRY_INTERVAL` | Service, optional | How often an instance asks for a lead. Default `5s` |
+| `LEDGER_KAFKA_BOOTSTRAP_SERVERS` | Service, optional | Kafka's address, for example `kafka:9092`. Empty: the relay is off |
+| `LEDGER_GRPC_MAX_CONNECTION_AGE` | Service, optional | How long a connection lasts. Default `5m` |
+| `LEDGER_GRPC_MAX_CALLS_IN_FLIGHT` | Service, optional | Calls in flight at once. Default 100 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Service in the image, optional | Where traces, metrics and logs go (OTLP over HTTP). Empty: no agent, nothing exported |
 
 With the endpoint set, the agent reads OpenTelemetry's other variables too, such as `OTEL_SERVICE_NAME` (`ledger` in

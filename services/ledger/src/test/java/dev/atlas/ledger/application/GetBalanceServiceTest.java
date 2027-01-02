@@ -87,6 +87,12 @@ class GetBalanceServiceTest {
     }
 
     private record SessionOf(AccountRepository accounts) implements LedgerSession {
+
+        @Override
+        public dev.atlas.ledger.application.port.out.OutboxStore outbox() {
+            throw new UnsupportedOperationException();
+        }
+
         @Override
         public Instant now() {
             throw new UnsupportedOperationException();

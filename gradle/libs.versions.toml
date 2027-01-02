@@ -31,6 +31,7 @@ opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testi
 # Reads the internal token. The signature itself is checked with the JDK's Ed25519.
 nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose-jwt" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java" }
+kafka-clients = { module = "org.apache.kafka:kafka-clients" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
 grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }
 
@@ -48,6 +49,7 @@ archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "arc
 jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

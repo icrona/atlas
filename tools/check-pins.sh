@@ -65,5 +65,6 @@ same GO_VERSION sim/bank-sim/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
 # The Java images are tagged with the full release; versions.env names the major version.
 same JDK_VERSION services/ledger/Dockerfile 's/^FROM eclipse-temurin:([0-9]+)[._-].*/\1/p'
 same JDK_VERSION services/ledger/build.gradle.kts 's/.*JavaLanguageVersion\.of\(([0-9]+)\).*/\1/p'
+same JDK_VERSION libs/java/build.gradle.kts 's/.*JavaLanguageVersion\.of\(([0-9]+)\).*/\1/p'
 
 exit "$failed"

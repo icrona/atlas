@@ -13,6 +13,7 @@ import dev.atlas.ledger.application.port.out.EntryWriter;
 import dev.atlas.ledger.application.port.out.JournalPartitions;
 import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
+import dev.atlas.ledger.application.port.out.OutboxStore;
 import java.sql.SQLException;
 import java.sql.SQLTransientException;
 import java.time.Instant;
@@ -50,6 +51,7 @@ final class JooqTransactions {
         var bankMovements = new JooqBankMovementRepository(sql);
         var entryWriter = new JooqEntryWriter(sql);
         var partitions = new JooqJournalPartitions(sql);
+        var outbox = new JooqOutbox.Store(sql);
         return new LedgerSession() {
             @Override
             public Instant now() {
@@ -88,6 +90,11 @@ final class JooqTransactions {
             @Override
             public JournalPartitions partitions() {
                 return partitions;
+            }
+
+            @Override
+            public OutboxStore outbox() {
+                return outbox;
             }
         };
     }

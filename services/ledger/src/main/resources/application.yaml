@@ -9,6 +9,12 @@ spring:
   grpc:
     server:
       port: ${LEDGER_GRPC_PORT:9090}
+      keepalive:
+        connection:
+          # A connection is ended after this, so that clients spread over the instances again (architecture,
+          # section 7.3). Calls in flight finish first; one has a deadline of a few seconds.
+          max-age: ${LEDGER_GRPC_MAX_CONNECTION_AGE:5m}
+          grace-period: 30s
       shutdown:
         grace-period: 25s
 

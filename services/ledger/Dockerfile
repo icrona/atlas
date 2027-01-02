@@ -18,11 +18,13 @@ COPY gradlew ./
 COPY gradle/wrapper/ gradle/wrapper/
 RUN ./gradlew --no-daemon --version
 # Then the build files, so that a change to the code does not download the plugins again.
-COPY gradlew settings.gradle.kts gradle.properties versions.env ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties versions.env ./
 COPY gradle/ gradle/
 COPY services/ledger/build.gradle.kts services/ledger/
+COPY libs/java/build.gradle.kts libs/java/
 RUN ./gradlew --no-daemon --quiet help
 COPY contracts/proto/ contracts/proto/
+COPY libs/java/src/main/ libs/java/src/main/
 COPY services/ledger/src/main/ services/ledger/src/main/
 RUN ./gradlew --no-daemon :ledger:bootJar \
     && java -Djarmode=tools -jar services/ledger/build/libs/ledger.jar extract --destination /app
