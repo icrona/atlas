@@ -172,6 +172,51 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
+## Mutation testing
+
+[PIT](https://pitest.org) changes the domain's compiled code in small ways, one at a time. Each changed copy is a
+*mutant*. A test that fails *kills* it. A mutant that lives points at a rule that no test checks.
+
+```sh
+make mutation
+```
+
+- It mutates `dev.atlas.ledger.domain` and runs that package's tests only. It needs JDK 25, not Docker.
+- It fails when less than 85 % of the mutants are killed ([the brief](../../docs/handover/M2.md#tests)). The threshold
+  is `mutationThreshold` in [`build.gradle.kts`](build.gradle.kts).
+- Measured on an Intel laptop with other work running: 40 to 75 seconds, with the dependencies downloaded.
+- Measured score: 99.5 %. 210 of 211 mutants are killed.
+
+### Reading the result
+
+- The last lines give the score and each mutant that was not killed, with its file and line.
+- `build/reports/pitest/index.html` shows them in the source. `mutations.xml` beside it lists every mutant.
+- `SURVIVED`: tests ran the line and passed. Add a test that tells the two behaviours apart.
+- `NO_COVERAGE`: no domain test runs the line. Tests outside the domain package do not count here.
+
+### Equivalent mutants
+
+An *equivalent* mutant behaves like the original, so no test can kill it. Leave it, and write it down here. Do not
+change the code or lower the threshold to hide it.
+
+| Mutant | Why it is equivalent |
+|---|---|
+| `JournalEntry.checkBalance`, `posting.side() == Side.DEBIT` negated | Debits are added up as credits, and credits as debits. The totals are only compared for equality, and both overflow with the same refusal. Nothing else reads them. |
+
+### In CI
+
+The [`mutation` workflow](../../.github/workflows/mutation.yml) runs `make mutation`:
+
+- every night, and on demand (`workflow_dispatch`);
+- on a pull request that changes the domain's main code or the PIT setup.
+
+It is not part of `gate`, so it does not block a merge. It puts the score in the job summary and keeps the report as
+the artifact `pit-report` for 14 days.
+
+- The nightly run and the on-demand button work only once the workflow is on the default branch.
+- GitHub turns off scheduled workflows in a public repository after 60 days with no activity. Turn it on again in the
+  Actions tab.
+
 ## Image
 
 ```sh
