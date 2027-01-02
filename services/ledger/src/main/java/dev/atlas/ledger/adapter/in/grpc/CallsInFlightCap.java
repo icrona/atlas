@@ -56,15 +56,17 @@ public final class CallsInFlightCap implements ServerInterceptor {
                 super.close(status, trailers);
             }
         };
-        ServerCall.Listener<Q> listener;
+        ServerCall.Listener<Q> listener = null;
         try {
             listener = next.startCall(counted, headers);
-        } catch (RuntimeException e) {
-            done.run();
-            throw e;
+        } finally {
+            // An Error too must not keep the place for good.
+            if (listener == null) {
+                done.run();
+            }
         }
         // A call that the caller gave up is never closed by this side.
-        return new SimpleForwardingServerCallListener<>(listener) {
+        return new SimpleForwardingServerCallListener<Q>(listener) {
             @Override
             public void onCancel() {
                 try {
