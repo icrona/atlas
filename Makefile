@@ -103,7 +103,7 @@ lint-e2e: e2e/node_modules/.package-lock.json ## ESLint, formatting and types of
 lint-ci: ## actionlint on the workflows and shellcheck on the shell scripts (needs Docker)
 	tools/lint-ci.sh
 
-lint-env: ## Check that .env.example lists exactly the variables that are read
+lint-env: ## Check that .env.example lists the variables that are read, and that no host port is used twice
 	python3 tools/check_env_example.py
 
 pins: ## List every pinned image, to review by hand

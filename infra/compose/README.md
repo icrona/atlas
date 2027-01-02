@@ -59,7 +59,7 @@ All on 127.0.0.1. Change a port in `dev.env`, or set the variable in your shell.
 | 8080 | `ATLAS_EDGE_API_PORT` | `edge-api` API |
 | 8082 | `ATLAS_EDGE_API_OPS_PORT` | `edge-api` operations: `/livez`, `/readyz` |
 | 8081 | `ATLAS_LEDGER_OPS_PORT` | `ledger` operations |
-| 8083 | `ATLAS_PAYMENTS_OPS_PORT` | `payments` operations |
+| 8084 | `ATLAS_PAYMENTS_OPS_PORT` | `payments` operations |
 | 15432 | `ATLAS_POSTGRES_PORT` | PostgreSQL, for debugging |
 | 3000 | `ATLAS_GRAFANA_PORT` | Grafana, with `obs` |
 | 4566 | `ATLAS_LOCALSTACK_PORT` | LocalStack, with `cloud` |
