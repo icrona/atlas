@@ -2,7 +2,7 @@
 # Writes the Go code of edge-api from contracts/. The code is not committed.
 # Usage: tools/generate-go.sh
 # buf runs from the image pinned in versions.env, with no network. The image build has no Docker, so it sets
-# BUF_BIN to a buf binary copied from the same image.
+# BUF_BIN to a buf binary copied from the same image, and writes the code of the queries in a stage of its own.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,6 +33,13 @@ if [ -z "${BUF_BIN:-}" ]; then
     "$BUF_IMAGE" generate
 else
   (cd "$root/contracts" && PATH="$module/bin/plugins:$PATH" "$BUF_BIN" generate)
+fi
+
+# The queries of edge-api's database.
+if [ -z "${BUF_BIN:-}" ]; then
+  docker run --rm --network none --user "$(id -u):$(id -g)" --env HOME=/tmp \
+    --volume "$root:/work" --workdir /work/services/edge-api \
+    "$SQLC_IMAGE" generate
 fi
 
 (

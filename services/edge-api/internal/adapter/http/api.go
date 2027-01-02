@@ -26,14 +26,28 @@ type server struct {
 	logger   *slog.Logger
 }
 
+// Guards are the two signature checks. A nil one leaves its paths as unknown as any other.
+type Guards struct {
+	Marketplace, Bank Guard
+}
+
 // NewAPI returns the handler of the API port. The development routes exist only when devRoutes is true.
-func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Handler {
+func NewAPI(balances *app.Balances, devRoutes bool, guards Guards, logger *slog.Logger) http.Handler {
 	s := &server{balances: balances, logger: logger}
 	mux := http.NewServeMux()
 	// Every path nothing else claims, so that "no such route" is a problem body too.
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, api.ErrorCodeNOTFOUND, "There is nothing at this path.")
 	})
+	mux.Handle("/", notFound)
+	// No route of these areas is served yet. Their checks are already in front: an unsigned request learns nothing
+	// about which paths exist.
+	if guards.Marketplace != nil {
+		mux.Handle("/v1/", guards.Marketplace(notFound))
+	}
+	if guards.Bank != nil {
+		mux.Handle("/bank/v1/", guards.Bank(notFound))
+	}
 	if devRoutes {
 		api.HandlerWithOptions(s, api.StdHTTPServerOptions{
 			BaseRouter: mux,
@@ -123,8 +137,13 @@ func (s *server) recover(next http.Handler) http.Handler {
 
 // log writes what went wrong. It never writes a request or response body.
 func (s *server) log(r *http.Request, level slog.Level, message string, err error) {
-	s.logger.LogAttrs(r.Context(), level, message,
-		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()))
+	attrs := []slog.Attr{
+		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()),
+	}
+	if caller, ok := CallerFrom(r.Context()); ok {
+		attrs = append(attrs, slog.String("marketplace_id", caller.MarketplaceID))
+	}
+	s.logger.LogAttrs(r.Context(), level, message, attrs...)
 }
 
 func writeJSON(w http.ResponseWriter, status int, contentType string, body any) {

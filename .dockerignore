@@ -13,9 +13,14 @@
 !contracts/buf.yaml
 !contracts/openapi/
 !tools/generate-go.sh
+!libs/go/go.mod
+!libs/go/go.sum
+!libs/go/internaltoken/
+!libs/go/tracing/
 !services/edge-api/go.mod
 !services/edge-api/go.sum
 !services/edge-api/oapi-codegen.yaml
+!services/edge-api/sqlc.yaml
 !services/edge-api/cmd/
 !services/edge-api/internal/
 !ops/loadgen/go.mod

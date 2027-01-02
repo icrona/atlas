@@ -1,0 +1,104 @@
+package config
+
+import (
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestSlice8TheStoreIsOffUntilADatabaseIsSet(t *testing.T) {
+	key, written := newKey(t)
+	off, err := Load(env(map[string]string{ProfileVar: "ci", LedgerAddrVar: "ledger:9090", TokenKeyVar: written}))
+	if err != nil || off.Store != nil || !reflect.DeepEqual(off.TokenKey, key) {
+		t.Fatalf("%+v, %v", off, err)
+	}
+
+	// With a store the token key comes from Secrets Manager, so the environment needs none.
+	on, err := Load(env(map[string]string{
+		ProfileVar: "ci", LedgerAddrVar: "ledger:9090", DBURLVar: "postgres://postgres:5432/edge", DBPasswordVar: "p",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Store{ //nolint:gosec // Names of secrets and a dummy password.
+		URL: "postgres://postgres:5432/edge", User: "edge_app", Password: "p", PoolSize: 8,
+		KMSKeyID: "alias/atlas-api-secrets", TokenSecretID: "atlas/edge-api/token-signing-key",
+		BankSecretID: "atlas/bank/api-signing-secret",
+	}
+	if !reflect.DeepEqual(on.Store, want) || on.TokenKey != nil {
+		t.Errorf("%+v", on.Store)
+	}
+
+	_, err = Load(env(map[string]string{
+		ProfileVar: "ci", LedgerAddrVar: "ledger:9090", DBURLVar: "edge:hunter2@postgres", DBPoolSizeVar: "0",
+	}))
+	if err == nil || !strings.Contains(err.Error(), DBURLVar) || !strings.Contains(err.Error(), DBPoolSizeVar) ||
+		strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("a wrong store: %v", err)
+	}
+}
+
+func TestSlice8TheMigrationTakesTheMigratorsLogin(t *testing.T) {
+	m, err := LoadMigration(env(map[string]string{
+		DBURLVar: "postgres://postgres/edge", DBMigratorUserVar: "edge_migrator", DBMigratorPasswdVar: "p",
+	}))
+	if err != nil || m != (Migration{"postgres://postgres/edge", "edge_migrator", "p"}) {
+		t.Errorf("%+v, %v", m, err)
+	}
+	if _, err := LoadMigration(env(nil)); err == nil || !strings.Contains(err.Error(), DBMigratorUserVar) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestSlice8DevelopmentSecretsAreRefusedOutsideLocalAndCI(t *testing.T) {
+	dev := committed(t, "../../../../infra/compose/dev.env", `EDGE_API_TOKEN_PRIVATE_KEY=`)
+	for _, profile := range []Profile{Local, CI} {
+		if _, err := TokenKey(dev, profile); err != nil {
+			t.Errorf("%s refuses the development key: %v", profile, err)
+		}
+		if _, err := BankSecret(devBankSecret, profile); err != nil {
+			t.Errorf("%s refuses the development secret: %v", profile, err)
+		}
+	}
+	for _, profile := range []Profile{Kind, "", "production"} {
+		if _, err := TokenKey(dev, profile); err == nil || strings.Contains(err.Error(), dev) {
+			t.Errorf("%q and the development key: %v", profile, err)
+		}
+		if _, err := BankSecret(devBankSecret, profile); err == nil || strings.Contains(err.Error(), devBankSecret) {
+			t.Errorf("%q and the development secret: %v", profile, err)
+		}
+	}
+	if _, err := BankSecret("", Local); err == nil {
+		t.Error("an empty secret is accepted")
+	}
+	if got, err := BankSecret("another", Kind); err != nil || string(got) != "another" {
+		t.Errorf("%q, %v", got, err)
+	}
+
+	// Terraform puts the same two values into Secrets Manager, so the checks above are the ones that apply there.
+	terraform, err := os.ReadFile("../../../../infra/terraform/edge.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"the token key": dev, "the bank's secret": devBankSecret} {
+		if !strings.Contains(string(terraform), `"`+value+`"`) {
+			t.Errorf("edge.tf does not hold %s of this service", name)
+		}
+	}
+}
+
+func committed(t *testing.T, file, prefix string) string {
+	t.Helper()
+	raw, err := os.ReadFile(file) //nolint:gosec // A file of the repository.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if value, ok := strings.CutPrefix(line, prefix); ok {
+			return value
+		}
+	}
+	t.Fatalf("no %s in %s", prefix, file)
+	return ""
+}

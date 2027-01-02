@@ -38,7 +38,36 @@ const (
 	TokenKeyVar = "EDGE_API_TOKEN_PRIVATE_KEY" //nolint:gosec // The name of the variable, not a key.
 	// OTLPEndpointVar is OpenTelemetry's own name. The exporters read it, and the other OTEL_* variables, themselves.
 	OTLPEndpointVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
+
+	// DBURLVar switches on edge-api's own store and with it the signature checks. Without it edge-api serves the
+	// development route only.
+	DBURLVar            = "EDGE_API_DB_URL"
+	DBUserVar           = "EDGE_API_DB_USER"
+	DBPasswordVar       = "EDGE_API_DB_PASSWORD" //nolint:gosec // The name of a variable, not a password.
+	DBPoolSizeVar       = "EDGE_API_DB_POOL_SIZE"
+	DBMigratorUserVar   = "EDGE_API_DB_MIGRATOR_USER"
+	DBMigratorPasswdVar = "EDGE_API_DB_MIGRATOR_PASSWORD" //nolint:gosec // The name of a variable, not a password.
+	KMSKeyVar           = "EDGE_API_KMS_KEY_ID"
+	TokenSecretVar      = "EDGE_API_TOKEN_KEY_SECRET_ID" //nolint:gosec // The name of a variable, not a secret.
+	BankSecretVar       = "EDGE_API_BANK_SECRET_ID"      //nolint:gosec // The name of a variable, not a secret.
 )
+
+// devBankSecret is the bank's development secret, committed in infra/terraform. Everybody knows it, so only the local
+// and ci profiles may check with it.
+const devBankSecret = "dev-only-bank-api-secret" //nolint:gosec // Public on purpose.
+
+// Store is what edge-api's own database and the signature checks need.
+type Store struct {
+	URL      string
+	User     string
+	Password string
+	PoolSize int
+	// KMSKeyID encrypts the secrets of API keys.
+	KMSKeyID string
+	// TokenSecretID and BankSecretID name secrets in Secrets Manager.
+	TokenSecretID string
+	BankSecretID  string
+}
 
 // devPublicKey is the public half of the pair committed in infra/compose/dev.env, base64 of the DER form. Its private
 // half is public, so only the local and ci profiles may sign with it. A test fails when it and the file differ.
@@ -50,7 +79,10 @@ type Config struct {
 	HTTPAddr   string
 	OpsAddr    string
 	LedgerAddr string
-	TokenKey   ed25519.PrivateKey
+	// TokenKey comes from the environment. With a Store it is read from Secrets Manager instead, and is nil here.
+	TokenKey ed25519.PrivateKey
+	// Store is nil when EDGE_API_DB_URL is not set.
+	Store *Store
 	// OTLPEndpoint is where telemetry goes. Empty means that nothing is exported.
 	OTLPEndpoint string
 }
@@ -87,13 +119,14 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s is %q: it must be host:port", LedgerAddrVar, c.LedgerAddr))
 	}
 
-	if key, err := privateKey(getenv(TokenKeyVar)); err != nil {
-		// The value is never part of the message: it is a key.
+	if getenv(DBURLVar) != "" {
+		store, err := loadStore(getenv)
+		if err != nil {
+			problems = append(problems, err)
+		}
+		c.Store = &store
+	} else if key, err := TokenKey(getenv(TokenKeyVar), c.Profile); err != nil {
 		problems = append(problems, fmt.Errorf("%s %w", TokenKeyVar, err))
-	} else if c.Profile != Local && c.Profile != CI && isDevKey(key) {
-		// An unset or unknown profile is not local or ci, so it is refused here too.
-		problems = append(problems, fmt.Errorf("%s is the committed development key: only local and ci may use it",
-			TokenKeyVar))
 	} else {
 		c.TokenKey = key
 	}
@@ -112,6 +145,81 @@ func Load(getenv func(string) string) (Config, error) {
 // OpsAddr is the address of the operations port. The health check needs it without the rest of the configuration.
 func OpsAddr(getenv func(string) string) string {
 	return orDefault(getenv(OpsAddrVar), ":8082")
+}
+
+// TokenKey reads the key that signs internal tokens and refuses the development key outside local and ci. The error
+// never holds the value: it is a key.
+func TokenKey(value string, profile Profile) (ed25519.PrivateKey, error) {
+	key, err := privateKey(value)
+	if err != nil {
+		return nil, err
+	}
+	// An unset or unknown profile is not local or ci, so it is refused here too.
+	if !profile.DevRoutes() && isDevKey(key) {
+		return nil, errors.New("is the committed development key: only local and ci may use it")
+	}
+	return key, nil
+}
+
+// BankSecret refuses an empty secret, and the development secret outside local and ci. The error never holds it.
+func BankSecret(value string, profile Profile) ([]byte, error) {
+	if value == "" {
+		return nil, errors.New("is empty")
+	}
+	if !profile.DevRoutes() && value == devBankSecret {
+		return nil, errors.New("is the committed development secret: only local and ci may use it")
+	}
+	return []byte(value), nil
+}
+
+func loadStore(getenv func(string) string) (Store, error) {
+	var problems []error
+	s := Store{
+		URL:           getenv(DBURLVar),
+		User:          orDefault(getenv(DBUserVar), "edge_app"),
+		Password:      getenv(DBPasswordVar),
+		PoolSize:      8,
+		KMSKeyID:      orDefault(getenv(KMSKeyVar), "alias/atlas-api-secrets"),
+		TokenSecretID: orDefault(getenv(TokenSecretVar), "atlas/edge-api/token-signing-key"),
+		BankSecretID:  orDefault(getenv(BankSecretVar), "atlas/bank/api-signing-secret"),
+	}
+	if !databaseURL(s.URL) {
+		problems = append(problems, fmt.Errorf("%s must be a postgres:// URL", DBURLVar))
+	}
+	if v := getenv(DBPoolSizeVar); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 50 {
+			problems = append(problems, fmt.Errorf("%s is %q: it must be a number from 1 to 50", DBPoolSizeVar, v))
+		}
+		s.PoolSize = n
+	}
+	return s, errors.Join(problems...)
+}
+
+// Migration is what "edge-api migrate" needs: the database and the migrator's login.
+type Migration struct {
+	URL, User, Password string
+}
+
+// LoadMigration reads the settings of the migration step.
+func LoadMigration(getenv func(string) string) (Migration, error) {
+	m := Migration{
+		URL: getenv(DBURLVar), User: getenv(DBMigratorUserVar), Password: getenv(DBMigratorPasswdVar),
+	}
+	var problems []error
+	if !databaseURL(m.URL) {
+		problems = append(problems, fmt.Errorf("%s must be a postgres:// URL", DBURLVar))
+	}
+	if m.User == "" {
+		problems = append(problems, fmt.Errorf("%s is required", DBMigratorUserVar))
+	}
+	return m, errors.Join(problems...)
+}
+
+// databaseURL never puts the value into a message: a URL can carry a password.
+func databaseURL(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") && u.Host != ""
 }
 
 // privateKey reads an Ed25519 private key.

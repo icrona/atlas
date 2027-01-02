@@ -35,7 +35,7 @@ func (f *fakeLedger) Balance(_ context.Context, id string) (domain.Account, erro
 
 func get(t *testing.T, ledger app.Ledger, profile config.Profile, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	handler := NewAPI(app.NewBalances(ledger), profile.DevRoutes(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	handler := NewAPI(app.NewBalances(ledger), profile.DevRoutes(), Guards{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil))
 	return recorder
@@ -171,7 +171,7 @@ func TestAPanicAnswersInternal(t *testing.T) {
 
 func TestOps(t *testing.T) {
 	stopping := false
-	ops := NewOps(func() bool { return stopping })
+	ops := NewOps(func() bool { return stopping }, nil)
 	status := func(target string) int {
 		recorder := httptest.NewRecorder()
 		ops.ServeHTTP(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, target, nil))
@@ -190,7 +190,7 @@ func TestOps(t *testing.T) {
 // Milestone 3a-1, slice 1. The contract fixes these routes and nothing serves them yet (oapi-codegen.yaml). Until then
 // they are unknown paths: no stub answers for them.
 func TestM3a1Slice1RoutesOfTheContractThatAreNotServedYetAreNotFound(t *testing.T) {
-	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, Guards{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	for _, route := range []string{
 		"POST /v1/sellers", "GET /v1/sellers", "GET /v1/sellers/" + accountID,
 		"GET /v1/sellers/" + accountID + "/balances",
@@ -204,6 +204,18 @@ func TestM3a1Slice1RoutesOfTheContractThatAreNotServedYetAreNotFound(t *testing.
 
 		if res.Code != http.StatusNotFound || body(t, res)["code"] != "NOT_FOUND" {
 			t.Errorf("%s: %d %s", route, res.Code, res.Body)
+		}
+	}
+}
+
+// Without the store there is no signature check to pass, and nothing behind it.
+func TestSlice8WithoutGuardsTheSignedAreasAreUnknownPaths(t *testing.T) {
+	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, Guards{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	for _, path := range []string{"/v1/sellers", "/bank/v1/credit-notifications"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodPost, path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
 }
