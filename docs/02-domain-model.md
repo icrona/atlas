@@ -190,6 +190,9 @@ The five console roles. An operator can hold both `ops_agent` and `ops_admin`; e
 | `marketplace_viewer` | Marketplace staff | Reading their own marketplace |
 | `marketplace_admin` | Marketplace staff | Reading, and API keys, staff, the access log, webhook endpoints, the test event, secret rotation and replay of deliveries |
 
+Two more roles exist only in [internal tokens](03-architecture.md#32-synchronous-calls): `marketplace_api`, for a call
+made with an API key, and `service`, for a call that a service starts itself.
+
 - Staff, the access log and changes to webhook endpoints (register, delete, rotate a secret, send a test event) are
   console only. Every change among them needs step-up, except the test event.
 - About webhooks, an API key may only list endpoints, list deliveries and replay a delivery.
