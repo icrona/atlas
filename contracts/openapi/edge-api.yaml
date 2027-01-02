@@ -2,7 +2,20 @@ openapi: 3.1.0
 info:
   title: Atlas edge API
   version: 0.1.0
-  summary: The REST routes that edge-api serves.
+  summary: The public API of Atlas, and the development routes of edge-api.
+  description: >-
+    Bodies are application/json and errors are application/problem+json (RFC 9457). A caller branches on the code of a
+    problem, never on its text. Times are RFC 3339 in UTC. Account numbers are strings of digits. Every response carries
+    the trace id in X-Trace-Id. A request body is at most 64 KB.
+
+    Signing. Atlas-Signature is "t=<unix time>,v1=<signature>", with v1 = hex(HMAC-SHA256(secret,
+    "{t}.{METHOD}.{path with query}.{idempotency key}.{SHA-256 of the body, hex}")). The idempotency slot holds
+    Idempotency-Key, is empty for a GET, and holds Bank-Message-Id on the bank's routes. A request whose t is more than
+    five minutes from Atlas's clock is refused. Two v1 values may be sent: one of them has to be right.
+
+    Idempotency. Every request of a marketplace that changes something carries Idempotency-Key, unique within the
+    marketplace. Only a 2xx answer is remembered, for 24 hours. No error uses up a key. The command behind the edge
+    keeps the key too: as long as the row it creates, and otherwise 90 days.
   license:
     name: MIT
     identifier: MIT
@@ -11,6 +24,12 @@ servers:
 # There is no login yet.
 security: []
 tags:
+  - name: sellers
+    description: The sellers of the marketplace that signs the request.
+  - name: payments
+    description: The payments of the marketplace that signs the request.
+  - name: bank
+    description: Calls from the bank into Atlas. They are not rate limited.
   - name: development
     description: Routes that exist only in the local and ci profiles. They are not part of the public API.
 
@@ -47,9 +66,380 @@ paths:
                   amount: 0
                   currency: SGD
         '400':
-          $ref: '#/components/responses/ValidationFailed'
+          $ref: '#/components/responses/DevValidationFailed'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/DevNotFound'
+        '500':
+          $ref: '#/components/responses/DevInternal'
+        '503':
+          $ref: '#/components/responses/DevUnavailable'
+        '504':
+          $ref: '#/components/responses/DevDeadlineExceeded'
+
+  /v1/sellers:
+    post:
+      operationId: createSeller
+      tags:
+        - sellers
+      summary: Create a seller and their wallet
+      description: >-
+        Synchronous and idempotent. A repeat with the same key finishes a registration that stopped half way. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSellerRequest'
+      responses:
+        '201':
+          description: The seller.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seller'
+        '400':
+          $ref: '#/components/responses/InvalidCommand'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '403':
+          $ref: '#/components/responses/MarketplaceSuspended'
+        '409':
+          $ref: '#/components/responses/CommandConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+    get:
+      operationId: listSellers
+      tags:
+        - sellers
+      summary: The sellers of the marketplace
+      description: >-
+        A page of sellers. It can be a few seconds behind. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of sellers.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SellerPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /v1/sellers/{id}:
+    get:
+      operationId: getSeller
+      tags:
+        - sellers
+      summary: One seller
+      description: >-
+        Another marketplace's seller is not found. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The seller.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seller'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /v1/sellers/{id}/balances:
+    get:
+      operationId: getSellerBalances
+      tags:
+        - sellers
+      summary: The two balances of a seller
+      description: >-
+        Both balances are read at one moment. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The balances.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SellerBalances'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /v1/payments:
+    post:
+      operationId: createPayment
+      tags:
+        - payments
+      summary: Create a payment
+      description: >-
+        The answer gives a virtual account and an expiry. A seller that is still PENDING gets INVALID_STATE. A fee above the amount and an amount above the largest payment get VALIDATION_FAILED with an error on the field amount, and nothing is stored. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: The payment.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/InvalidCommand'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '403':
+          $ref: '#/components/responses/MarketplaceSuspended'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          $ref: '#/components/responses/CreatePaymentConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+    get:
+      operationId: listPayments
+      tags:
+        - payments
+      summary: The payments of the marketplace
+      description: >-
+        Newest first, by creation time and then id. The items have no timeline. It can be a few seconds behind. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - name: seller_id
+          in: query
+          description: Only the payments of this seller.
+          schema:
+            type: string
+            format: uuid
+        - name: state
+          in: query
+          description: Only payments in this state.
+          schema:
+            $ref: '#/components/schemas/PaymentState'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of payments.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      tags:
+        - payments
+      summary: One payment, with its timeline
+      description: >-
+        A current read. Another marketplace's payment is not found. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The payment.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /v1/payments/{id}/release:
+    post:
+      operationId: releasePayment
+      tags:
+        - payments
+      summary: Release a held payment to the seller
+      description: >-
+        No body. The seller's available balance grows by the amount minus the fee. A repeat with the same key applies nothing and returns the first result. Not served yet.
+      security:
+        - apiKeyId: []
+          signature: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The released payment.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/InvalidCommand'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '403':
+          $ref: '#/components/responses/MarketplaceSuspended'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          $ref: '#/components/responses/ReleaseConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/InsufficientFunds'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/DeadlineExceeded'
+  /bank/v1/credit-notifications:
+    post:
+      operationId: notifyBankCredit
+      tags:
+        - bank
+      summary: The bank reports a credit
+      description: >-
+        Acknowledged with 200 after the credit is MATCHED or UNMATCHED. Any other answer makes the bank send it again. A known bank reference is acknowledged too, whatever its amount or virtual account. Not served yet.
+      security:
+        - signature: []
+      parameters:
+        - $ref: '#/components/parameters/BankMessageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditNotification'
+      responses:
+        '200':
+          description: Acknowledged. No body.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+        '400':
+          $ref: '#/components/responses/InvalidNotification'
+        '401':
+          $ref: '#/components/responses/InvalidSignature'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '500':
           $ref: '#/components/responses/Internal'
         '503':
@@ -64,10 +454,68 @@ components:
       required: true
       schema:
         type: string
+    RetryAfter:
+      description: Seconds to wait before a retry.
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+
+  securitySchemes:
+    apiKeyId:
+      type: apiKey
+      in: header
+      name: Atlas-Key-Id
+      description: The id of a marketplace's API key.
+    signature:
+      type: apiKey
+      in: header
+      name: Atlas-Signature
+      description: The signature of the request, made with the API key's secret or, on the bank's routes, the bank's.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: The caller's name for one instruction.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    BankMessageId:
+      name: Bank-Message-Id
+      in: header
+      required: true
+      description: The bank's id of this message. It is signed. It is not what makes a credit one credit.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: The next_cursor of the page before.
+      schema:
+        type: string
 
   responses:
-    ValidationFailed:
-      description: 'VALIDATION_FAILED: the account id is malformed.'
+    InvalidRequest:
+      description: >-
+        VALIDATION_FAILED: the request does not fit the contract. errors lists the fields.
       headers:
         X-Trace-Id:
           $ref: '#/components/headers/TraceId'
@@ -75,17 +523,127 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
-    NotFound:
-      description: 'NOT_FOUND: there is no account with this id.'
+    InvalidCommand:
+      description: >-
+        VALIDATION_FAILED: the request does not fit the contract, and errors lists the fields. IDEMPOTENCY_KEY_REQUIRED: there is no Idempotency-Key.
       headers:
         X-Trace-Id:
           $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidNotification:
+      description: >-
+        VALIDATION_FAILED: the notification does not fit the contract. errors lists the fields.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidSignature:
+      description: >-
+        INVALID_SIGNATURE: the signature is missing, wrong or outside the five-minute window, or the key id is unknown or revoked.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    MarketplaceSuspended:
+      description: >-
+        MARKETPLACE_SUSPENDED: a command of a suspended marketplace.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ResourceNotFound:
+      description: >-
+        NOT_FOUND: there is no such resource in the caller's marketplace.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    CommandConflict:
+      description: >-
+        IDEMPOTENCY_CONFLICT: the key was used for another request. REQUEST_IN_PROGRESS: the same key is still being worked on.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    CreatePaymentConflict:
+      description: >-
+        IDEMPOTENCY_CONFLICT: the key was used for another request. REQUEST_IN_PROGRESS: the same key is still being worked on. INVALID_STATE: the seller is not ACTIVE yet.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ReleaseConflict:
+      description: >-
+        IDEMPOTENCY_CONFLICT: the key was used for another request. REQUEST_IN_PROGRESS: the same key is still being worked on, or the ledger has not answered yet. RESOURCE_BUSY: another command holds the payment. INVALID_STATE: the payment is not HELD.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: >-
+        PAYLOAD_TOO_LARGE: the body is over 64 KB.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InsufficientFunds:
+      description: >-
+        INSUFFICIENT_FUNDS: the ledger refused the release. The payment stays HELD.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: >-
+        RATE_LIMITED: the marketplace is over its rate limit.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     Internal:
-      description: 'INTERNAL: a defect. The trace id finds it.'
+      description: >-
+        INTERNAL: a defect. The trace id finds it.
       headers:
         X-Trace-Id:
           $ref: '#/components/headers/TraceId'
@@ -94,6 +652,55 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Unavailable:
+      description: >-
+        UNAVAILABLE: something the request needs cannot be reached. OVERLOADED: the request was shed before anything was written.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    DeadlineExceeded:
+      description: >-
+        DEADLINE_EXCEEDED: the request's deadline passed. A command may or may not have run: repeat it with the same key.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    DevValidationFailed:
+      description: 'VALIDATION_FAILED: the account id is malformed.'
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/DevProblem'
+    DevNotFound:
+      description: 'NOT_FOUND: there is no account with this id.'
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/DevProblem'
+    DevInternal:
+      description: 'INTERNAL: a defect. The trace id finds it.'
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/DevProblem'
+    DevUnavailable:
       description: >-
         UNAVAILABLE: something the request needs cannot be reached. OVERLOADED: the request was shed before anything
         was written.
@@ -108,8 +715,8 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    DeadlineExceeded:
+            $ref: '#/components/schemas/DevProblem'
+    DevDeadlineExceeded:
       description: "DEADLINE_EXCEEDED: the request's deadline passed."
       headers:
         X-Trace-Id:
@@ -117,9 +724,223 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/DevProblem'
 
   schemas:
+    RequestAmount:
+      type: object
+      description: An amount in a request. Above zero, in Singapore dollars.
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Minor units (cents).
+        currency:
+          type: string
+          const: SGD
+
+    CreateSellerRequest:
+      type: object
+      required:
+        - display_name
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    SellerState:
+      type: string
+      description: PENDING until the wallet is stored. A payment needs an ACTIVE seller.
+      enum:
+        - PENDING
+        - ACTIVE
+
+    Seller:
+      type: object
+      required:
+        - id
+        - display_name
+        - state
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        state:
+          $ref: '#/components/schemas/SellerState'
+        created_at:
+          type: string
+          format: date-time
+
+    SellerPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seller'
+        next_cursor:
+          type: string
+          description: Present when there is another page.
+
+    SellerBalances:
+      type: object
+      required:
+        - pending
+        - available
+      properties:
+        pending:
+          $ref: '#/components/schemas/Money'
+        available:
+          $ref: '#/components/schemas/Money'
+
+    CreatePaymentRequest:
+      type: object
+      required:
+        - seller_id
+        - order_reference
+        - amount
+      properties:
+        seller_id:
+          type: string
+          format: uuid
+        order_reference:
+          type: string
+          description: The marketplace's own name for the order.
+        amount:
+          description: >-
+            At most the largest payment, which is ten million Singapore dollars unless the platform sets another. It must
+            cover the fee.
+          allOf:
+            - $ref: '#/components/schemas/RequestAmount'
+        expires_in_seconds:
+          type: integer
+          format: int64
+          minimum: 900
+          maximum: 604800
+          default: 86400
+          description: From 15 minutes to 7 days.
+
+    PaymentState:
+      type: string
+      enum:
+        - AWAITING_PAYMENT
+        - HELD
+        - RELEASED
+        - REFUNDING
+        - REFUNDED
+        - EXPIRED
+
+    PaymentStateChange:
+      type: object
+      description: One state change of a payment.
+      required:
+        - state
+        - at
+        - trace_id
+      properties:
+        state:
+          $ref: '#/components/schemas/PaymentState'
+        at:
+          type: string
+          format: date-time
+        trace_id:
+          type: string
+          description: The trace of the work that made the change.
+
+    Payment:
+      type: object
+      required:
+        - id
+        - seller_id
+        - order_reference
+        - amount
+        - fee
+        - virtual_account
+        - state
+        - expires_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        seller_id:
+          type: string
+          format: uuid
+        order_reference:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Money'
+        fee:
+          description: Fixed at creation.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        virtual_account:
+          type: string
+          pattern: '^[0-9]+$'
+        state:
+          $ref: '#/components/schemas/PaymentState'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        timeline:
+          type: array
+          description: The state changes, oldest first. Not in a list.
+          items:
+            $ref: '#/components/schemas/PaymentStateChange'
+
+    PaymentPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        next_cursor:
+          type: string
+          description: Present when there is another page.
+
+    CreditNotification:
+      type: object
+      required:
+        - bank_reference
+        - virtual_account
+        - amount
+        - sender_account
+        - value_at
+      properties:
+        bank_reference:
+          type: string
+          pattern: '^[A-Za-z0-9-]{1,64}$'
+        virtual_account:
+          type: string
+          pattern: '^[0-9]+$'
+        amount:
+          description: Any amount. The largest payment does not apply to a credit.
+          allOf:
+            - $ref: '#/components/schemas/RequestAmount'
+        sender_account:
+          type: string
+          pattern: '^[0-9]+$'
+        value_at:
+          type: string
+          format: date-time
+          description: When the money moved, as the bank states it.
+
     AccountBalance:
       type: object
       required:
@@ -197,12 +1018,76 @@ components:
               problem:
                 type: string
 
+    DevProblem:
+      type: object
+      description: Problem details as the development route answers them, with the codes it can return.
+      required:
+        - type
+        - title
+        - status
+        - code
+        - trace_id
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: Always about:blank.
+        title:
+          type: string
+          description: The status phrase.
+        status:
+          type: integer
+          description: The HTTP status.
+        detail:
+          type: string
+          description: A sentence for a person. Never branch on it.
+        instance:
+          type: string
+          format: uri-reference
+          description: The path of the request.
+        code:
+          type: string
+          description: A stable error code.
+          enum:
+            - VALIDATION_FAILED
+            - NOT_FOUND
+            - INTERNAL
+            - OVERLOADED
+            - UNAVAILABLE
+            - DEADLINE_EXCEEDED
+        trace_id:
+          type: string
+          description: The same id as the X-Trace-Id header.
+        errors:
+          type: array
+          description: Only with VALIDATION_FAILED. One item per field that does not fit.
+          items:
+            type: object
+            required:
+              - field
+              - problem
+            properties:
+              field:
+                type: string
+              problem:
+                type: string
+
     ErrorCode:
       type: string
       description: A stable error code.
       enum:
         - VALIDATION_FAILED
+        - IDEMPOTENCY_KEY_REQUIRED
+        - INVALID_SIGNATURE
+        - MARKETPLACE_SUSPENDED
         - NOT_FOUND
+        - IDEMPOTENCY_CONFLICT
+        - REQUEST_IN_PROGRESS
+        - RESOURCE_BUSY
+        - INVALID_STATE
+        - PAYLOAD_TOO_LARGE
+        - INSUFFICIENT_FUNDS
+        - RATE_LIMITED
         - INTERNAL
         - OVERLOADED
         - UNAVAILABLE

@@ -21,6 +21,12 @@ The single source for the shapes that cross a boundary. Clients and servers foll
 | `atlas/payments/v1/payments.proto` | `PaymentsService`. Not served yet |
 | `atlas/payments/events/v1/payments_event.proto` | `PaymentsEvent`, on `payments.events.v1`. Not published yet |
 
+## OpenAPI
+
+`openapi/edge-api.yaml` holds the development route of `edge-api`, the `/v1` routes for sellers and payments, and
+`/bank/v1/credit-notifications`. Only the development route is served so far: `services/edge-api/oapi-codegen.yaml`
+lists the others.
+
 ## Rules
 
 - Changes within a version only add: a new message, field, route or optional property.
