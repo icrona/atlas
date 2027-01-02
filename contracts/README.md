@@ -50,7 +50,8 @@ Docker must be running. The tools run from images pinned in [`versions.env`](../
 - The base is `origin/main`, or `main` without a remote. The check compares with the point where the branch left it.
 - A file with no earlier version at the base is not compared. The output says so.
 - The OpenAPI check also fails on warnings. A new value in a response enum, such as a new error code, may be reported.
-  If the change is meant to be additive, agree on it in the pull request before changing the check.
+  An intended break is recorded in [`oasdiff-ignore.txt`](oasdiff-ignore.txt). Add the exact finding to that file in the
+  same pull request. It is reviewed like code.
 
 ## Code generation
 
