@@ -15,6 +15,7 @@ import dev.atlas.ledger.domain.JournalEntry;
 import dev.atlas.ledger.domain.PostingDecision;
 import dev.atlas.ledger.domain.RequestHash;
 import dev.atlas.ledger.domain.Stamp;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -69,10 +70,14 @@ public final class PostEntryService implements PostEntry {
         var accounts = session.accounts().lock(entry.accountsInLockOrder());
         var bankNet = lockBankNet(session, entry, accounts);
 
-        // Read from the database after the locks are held. One clock for every instance, and on one account a later
-        // commit has a later id, so a reader who pages by account misses none.
+        // Read from the database after the locks are held, so one clock for every instance.
         var now = session.now();
-        var stamp = new Stamp(new EntryId(ids.at(now)), ids.at(now), now);
+        // On one account a later commit must have a later id, or a reader who pages by account misses it. The clock can
+        // step back, so the id is also kept above the last entry of every locked account.
+        var floor = accounts.stream()
+                .flatMap(account -> account.lastEntryId().stream())
+                .max(Comparator.naturalOrder());
+        var stamp = new Stamp(new EntryId(ids.at(now)).above(floor), ids.at(now), now);
         var decision = PostingDecision.decide(caller, entry, accounts, bankNet, stored, stamp);
         return switch (decision) {
             case Decision.Posted posted -> write(session, posted, traceparent);
@@ -160,7 +165,7 @@ public final class PostEntryService implements PostEntry {
                 .toList();
         var hash = RequestHash.of(posted.entry().entry());
 
-        session.accounts().updateBalances(posted.accounts());
+        session.accounts().updateBalances(posted.accounts(), entry.id());
         session.journal().insert(entry, postingIds, hash, traceparent);
         posted.bankMovement().ifPresent(session.bankMovements()::save);
         session.answers().insert(posted.answer());

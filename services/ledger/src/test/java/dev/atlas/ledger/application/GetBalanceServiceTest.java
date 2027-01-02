@@ -18,6 +18,7 @@ import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.Caller;
+import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
@@ -130,7 +131,7 @@ class GetBalanceServiceTest {
         }
 
         @Override
-        public void updateBalances(List<Account> accounts) {
+        public void updateBalances(List<Account> accounts, EntryId entryId) {
             throw new UnsupportedOperationException();
         }
 
