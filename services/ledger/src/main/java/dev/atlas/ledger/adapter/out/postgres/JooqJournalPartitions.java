@@ -12,6 +12,11 @@ import org.jooq.DSLContext;
  */
 final class JooqJournalPartitions implements JournalPartitions {
 
+    // Making a month stops posting while it waits for its locks and while it works. It gives up after this long and
+    // runs again later, so that posting never gives way to it. Well under the 250 ms that a call waits for a
+    // connection, and under the second after which the server looks for a deadlock.
+    private static final String LOCK_WAIT = "100ms";
+
     private final DSLContext sql;
 
     JooqJournalPartitions(DSLContext sql) {
@@ -37,6 +42,7 @@ final class JooqJournalPartitions implements JournalPartitions {
 
     @Override
     public void create(YearMonth month) {
+        sql.execute("SET LOCAL lock_timeout = '" + LOCK_WAIT + "'");
         sql.fetch(
                 "SELECT ledger.create_month_partitions(CAST(? AS date))",
                 month.atDay(1).toString());
