@@ -25,8 +25,12 @@ public final class LeaderJob {
         default void leadLost() {}
     }
 
+    // The wait after a failed run doubles up to this, so that a job that keeps failing does not fill the log.
+    private static final Duration LONGEST_RETRY = Duration.ofMinutes(1);
+
     private final Job job;
     private final Duration interval;
+    private final Duration retry;
     private final Duration slack;
     private final Leadership leadership;
     private final Work work;
@@ -36,14 +40,27 @@ public final class LeaderJob {
     private boolean leadUnknown;
     private long due;
 
-    /** {@code tick} is how often {@link #tick()} is called. */
-    public LeaderJob(Job job, Duration interval, Duration tick, Leadership leadership, Work work, JobMetrics metrics) {
-        this(job, interval, tick, leadership, work, metrics, System::nanoTime);
+    private Duration nextRetry;
+
+    /**
+     * {@code retry} is the wait after a run that failed or was skipped, never longer than {@code interval}. {@code tick}
+     * is how often {@link #tick()} is called.
+     */
+    public LeaderJob(
+            Job job,
+            Duration interval,
+            Duration retry,
+            Duration tick,
+            Leadership leadership,
+            Work work,
+            JobMetrics metrics) {
+        this(job, interval, retry, tick, leadership, work, metrics, System::nanoTime);
     }
 
     LeaderJob(
             Job job,
             Duration interval,
+            Duration retry,
             Duration tick,
             Leadership leadership,
             Work work,
@@ -51,6 +68,8 @@ public final class LeaderJob {
             LongSupplier nanoTime) {
         this.job = job;
         this.interval = interval;
+        this.retry = retry;
+        this.nextRetry = retry;
         // A tick that comes a moment early still counts, or the run would slip by a whole tick.
         this.slack = tick.dividedBy(2);
         this.leadership = leadership;
@@ -68,8 +87,15 @@ public final class LeaderJob {
             if (now - due + slack.toNanos() < 0) {
                 return;
             }
-            due = now + interval.toNanos();
-            run();
+            var wait = interval;
+            if (run()) {
+                nextRetry = retry;
+            } else {
+                // A partition that could not be made is not left for an hour.
+                wait = shorter(nextRetry, interval);
+                nextRetry = shorter(nextRetry.multipliedBy(2), LONGEST_RETRY);
+            }
+            due = now + wait.toNanos();
         } catch (Throwable e) {
             log.log(Level.ERROR, "The job " + job.label() + " failed", e);
         }
@@ -103,16 +129,24 @@ public final class LeaderJob {
         return now;
     }
 
-    private void run() {
+    private static Duration shorter(Duration one, Duration other) {
+        return one.compareTo(other) < 0 ? one : other;
+    }
+
+    /** Whether the run did its work. */
+    private boolean run() {
         try {
             work.run();
+            return true;
         } catch (LedgerOverloadedException e) {
             // Posting comes first: the run does not queue for a connection beyond the pool's rule.
             metrics.skipped(job);
             log.log(Level.WARNING, "Skipped a run of " + job.label() + ": no database connection was free");
+            return false;
         } catch (RuntimeException e) {
             metrics.failed(job);
-            log.log(Level.ERROR, "The job " + job.label() + " failed and runs again at its next turn", e);
+            log.log(Level.ERROR, "The job " + job.label() + " failed and runs again soon", e);
+            return false;
         }
     }
 }

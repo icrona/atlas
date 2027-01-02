@@ -84,6 +84,7 @@ class SchedulerConfig {
                         new LeaderJob(
                                 Job.TRIAL_BALANCE,
                                 trialBalanceInterval,
+                                retry,
                                 tick,
                                 leadership,
                                 new TrialBalanceCheck(trialBalance, metrics, Clock.systemUTC()),
@@ -91,6 +92,7 @@ class SchedulerConfig {
                         new LeaderJob(
                                 Job.JOURNAL_PARTITIONS,
                                 partitionInterval,
+                                retry,
                                 tick,
                                 leadership,
                                 new PartitionUpkeep(partitions, metrics),

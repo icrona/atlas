@@ -1,6 +1,7 @@
 package dev.atlas.ledger.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.atlas.ledger.adapter.in.scheduler.JobMetrics;
 import dev.atlas.ledger.adapter.in.scheduler.LeaderJob;
@@ -11,6 +12,7 @@ import dev.atlas.ledger.adapter.out.postgres.PostgresLeaderLocks;
 import dev.atlas.ledger.application.Job;
 import dev.atlas.ledger.application.JournalPartitionsService;
 import dev.atlas.ledger.application.Leadership;
+import dev.atlas.ledger.application.LedgerBusyException;
 import dev.atlas.ledger.application.TrialBalanceService;
 import dev.atlas.ledger.application.port.out.LeaderLocks;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
@@ -134,7 +136,8 @@ class LeaderJobsIntegrationTest {
         try (var errors = new CapturedErrors();
                 var locks = locks()) {
             // One job asks the database who leads. The other is sure that it leads, as between two ticks.
-            var asking = new LeaderJob(Job.TRIAL_BALANCE, ALWAYS, ALWAYS, new Leadership(locks), check, metrics);
+            var asking =
+                    new LeaderJob(Job.TRIAL_BALANCE, ALWAYS, ALWAYS, ALWAYS, new Leadership(locks), check, metrics);
             var leading = job(Job.JOURNAL_PARTITIONS, always(), upkeep(metrics, 2), telemetry, metrics);
             asking.tick();
             leading.tick();
@@ -244,6 +247,41 @@ class LeaderJobsIntegrationTest {
         }
     }
 
+    // A posting that has written a balance holds ROW EXCLUSIVE on accounts until it commits.
+    @Test
+    void thePartitionJobGivesWayToAPostingAndMakesTheMonthLater() throws SQLException {
+        var month = THIS_MONTH.plusMonths(3);
+        try (var posting =
+                        LedgerUnderTest.connect(database, LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD);
+                var statement = posting.createStatement();
+                // One connection for the job, so that the time measured is not that of opening connections.
+                var jobs = LedgerUnderTest.connect(
+                        database, LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD)) {
+            var service = new JournalPartitionsService(
+                    new JooqPlatformUnitOfWork(DSL.using(jobs, SQLDialect.POSTGRES), 1, Duration.ofSeconds(5)), 3);
+            posting.setAutoCommit(false);
+            statement.execute("UPDATE ledger.accounts SET version = version WHERE type = 'SUSPENSE'");
+            var started = System.nanoTime();
+
+            assertThatThrownBy(service::createMissing).isInstanceOf(LedgerBusyException.class);
+
+            // Long before the posting's own two seconds, and with nothing made.
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_500));
+            assertThat(partitionMonths()).doesNotContain(month);
+            // A run with nothing to make takes no lock, so it does not mind the posting.
+            new JournalPartitionsService(units(), 2).createMissing();
+            posting.commit();
+
+            service.createMissing();
+
+            assertThat(partitionMonths()).contains(month);
+        } finally {
+            if (partitionMonths().contains(month)) {
+                drop(month);
+            }
+        }
+    }
+
     private static PartitionUpkeep upkeep(JobMetrics metrics, int ahead) {
         return new PartitionUpkeep(new JournalPartitionsService(units(), ahead), metrics);
     }
@@ -271,7 +309,7 @@ class LeaderJobsIntegrationTest {
 
     private static LeaderJob job(
             Job job, LeaderLocks locks, LeaderJob.Work work, TestTelemetry telemetry, JobMetrics metrics) {
-        return new LeaderJob(job, ALWAYS, ALWAYS, new Leadership(locks), work, metrics);
+        return new LeaderJob(job, ALWAYS, ALWAYS, ALWAYS, new Leadership(locks), work, metrics);
     }
 
     private static JobMetrics metrics(TestTelemetry telemetry) {
