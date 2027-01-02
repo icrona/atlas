@@ -667,10 +667,19 @@ This happens in `ledger`, and it is the only way a balance changes.
 6. Update the balances, insert the entry and its postings, insert the `entry_answers` row, insert the outbox row
    (`EntryPosted`), commit.
 
-**Ids and order.** The entry id (UUID version 7) and `created_at` come from the database's `clock_timestamp()`, read
-once the locks are held, so a reader that pages `ListEntries` by account misses no entry. An unfiltered listing is best
-effort. Two limits: a database clock that steps back, and a hot-account candidate that removes the row lock on
-`BANK_SAFEGUARDING`, each break that order.
+**Ids and order.** A reader that pages `ListEntries` by account misses no entry: on one account, a later commit has a
+greater entry id. An unfiltered listing is best effort.
+
+- The entry id (UUID version 7) and `created_at` come from the database's `clock_timestamp()`, read once the locks are
+  held.
+- The clock can step back: a time sync, or a failover to a server with a slower clock. So the order does not rest on it.
+- Each account row keeps `last_entry_id`. The posting reads it under the row lock and writes it with the balance.
+- A new id is above the `last_entry_id` of every account the entry touches. If the id from the clock is not, the ledger
+  takes an id just above the greatest of them: the same time, counted on by a random step.
+- `created_at` is always the clock's reading. After a backward step, the time inside an id can be ahead of it. The id
+  decides the partition.
+- The rule holds once every instance writes `last_entry_id`. A build from before the column does not.
+- One limit: a hot-account candidate that removes the row lock on `BANK_SAFEGUARDING` breaks the order on that account.
 
 **The first answer for a key is its answer for ever: an entry, or a refusal for lack of money.** A payout that was
 declined stays declined under that payout id, even if money arrives later. The marketplace sends a new payout.
@@ -1678,6 +1687,7 @@ erDiagram
         boolean allow_negative
         bigint balance_minor
         bigint version
+        uuid last_entry_id "greatest entry id of its postings, null with none"
         text idempotency_key "unique, null for the accounts of the first migration"
     }
     journal_entries {
@@ -1731,6 +1741,8 @@ erDiagram
   The key is the entry id, which carries its time, so an id leads to its partition. The journal only grows and is never
   rewritten.
 - A partition is created before its month starts. A missing next partition raises an alert.
+- A new entry's id is above `accounts.last_entry_id` of each of its accounts
+  ([section 3](#3-how-an-entry-is-posted)).
 - A partitioned table cannot have a unique index without its partition key. So uniqueness lives in two small tables
   that are not partitioned: `entry_answers` (the first answer for a key: an entry, or a refusal for lack of money) and
   `bank_movements` (each bank reference's net, updated in the posting transaction).
@@ -2242,8 +2254,9 @@ Closing an item changes no money. An unmatched debit whose item an `ops_agent` c
 
 - Amounts are `BIGINT` minor units with a `CHAR(3)` currency ([ADR-0006](adr/0006-money-as-integer-minor-units.md)).
 - Identifiers are time-ordered UUIDs, except payout and refund ids, which are
-  [name-based](#the-six-layers). Time order serves index locality only. Nothing relies on the order of ids: order comes
-  from the outbox sequence.
+  [name-based](#the-six-layers). Time order serves index locality. The one thing that relies on the order of ids is
+  paging `ListEntries` by account, and the ledger [keeps that order itself](#3-how-an-entry-is-posted). Order of events
+  comes from the outbox sequence.
 - Timestamps are `TIMESTAMPTZ` in UTC.
 - The application's database roles may only `INSERT` and `SELECT` on the journal tables, so privileges enforce I2.
   On `entry_answers` they may also `UPDATE` the one column `confirmed_at`.

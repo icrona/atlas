@@ -8,7 +8,7 @@ The only service that records money. It answers five gRPC methods of `atlas.ledg
 | `OpenAccount` | Opens an account of a marketplace in SGD, once for each key. A repeat with another body answers `ALREADY_EXISTS`. The platform's accounts come from migrations only. |
 | `PostEntry` | Posts one journal entry, the only way a balance changes ([how](../../docs/04-system-design.md#3-how-an-entry-is-posted)). |
 | `GetBalance` | One account and its balance. |
-| `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. With an account filter, paging on from the last id misses nothing. Without it, the listing is best effort. |
+| `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. With an account filter, paging on from the last id misses nothing, also when the database's clock steps back. Without it, the listing is best effort. |
 | `TrialBalance` | All balances added up by normal side, and the difference. |
 
 Failures carry a detail code in a `google.rpc.ErrorInfo`
@@ -72,6 +72,8 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 - Too little money is stored as the key's answer. No other refusal is stored, and none leaves a row behind.
 - Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is read after
   the locks are held.
+- An entry's id is also above `last_entry_id` of each of its accounts. After the clock steps back, the time in an id can
+  be ahead of `created_at`.
 - A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
 
 ## Scheduled jobs

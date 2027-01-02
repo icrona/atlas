@@ -30,8 +30,8 @@ service LedgerService {
 
   // Entries in the order of their ids, a page at a time.
   // With account_id, a reader that pages on from the last id it saw misses no entry: the ids of one account's entries
-  // follow the order in which they were committed. Without it the listing is best effort: an entry that commits late
-  // can have an id below one already returned.
+  // follow the order in which they were committed, also when the database's clock steps back. Without it the listing is
+  // best effort: an entry that commits late can have an id below one already returned.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
 
   // Computed from the stored balances: those of debit-normal accounts added up as debits, the others as credits. The
