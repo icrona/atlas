@@ -24,6 +24,10 @@ final class JooqBankMovementRepository implements BankMovementRepository {
                 .set(BANK_MOVEMENTS.NET_MINOR, 0L)
                 .onConflictDoNothing()
                 .execute();
+        // Redundant for the entries of today: a net is what entries moved on the one BANK_SAFEGUARDING account, so all
+        // that reach this row hold that account's lock already. It stays because the net rule must not depend on that.
+        // A hot-account design that drops the account's row lock (system design, "The hot account") leaves this lock as
+        // the only thing between two recordings of one reference. JooqBankMovementLockTest holds it in place.
         return sql.select(BANK_MOVEMENTS.NET_MINOR)
                 .from(BANK_MOVEMENTS)
                 .where(BANK_MOVEMENTS.BANK_REFERENCE.eq(bankReference))

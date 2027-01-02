@@ -26,6 +26,7 @@ import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.Caller;
 import dev.atlas.ledger.domain.MarketplaceId;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -278,6 +280,37 @@ class LedgerCallsTest {
         }
         assertThat(harness.written()).isEqualTo(before);
         harness.entry(onSuspense);
+    }
+
+    // The lock on the key keeps two postings apart, so the unique key is reached here by a write that does not take it:
+    // an answer is stored after the posting has looked for one and while it waits for an account.
+    @Test
+    void aPostingThatFindsItsKeyTakenAtTheEndAnswersFromTheStoredAnswer() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var request = payin(shop, seller, 1, reference());
+        var entries = harness.count("SELECT count(*) FROM ledger.journal_entries");
+        CompletableFuture<StatusRuntimeException> call;
+
+        try (var connection = harness.connect(LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD);
+                var lock = connection.createStatement();
+                var answer = connection.prepareStatement("INSERT INTO ledger.entry_answers"
+                        + " (idempotency_key, request_hash, refusal) VALUES (?, ?, 'INSUFFICIENT_FUNDS')")) {
+            connection.setAutoCommit(false);
+            lock.execute("SELECT * FROM ledger.accounts WHERE id = '" + seller + "' FOR UPDATE");
+            call = CompletableFuture.supplyAsync(() -> failureOf(() -> harness.post(request)));
+            harness.awaitALockWait();
+            answer.setString(1, request.getIdempotencyKey());
+            // The hash of no request, so that the second look finds an answer for another body.
+            answer.setBytes(2, new byte[32]);
+            answer.executeUpdate();
+            connection.commit();
+        }
+
+        var failure = call.get(30, TimeUnit.SECONDS);
+        assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.ALREADY_EXISTS);
+        assertThat(PostingHarness.reasonOf(failure)).isEqualTo("IDEMPOTENCY_CONFLICT");
+        assertThat(harness.count("SELECT count(*) FROM ledger.journal_entries")).isEqualTo(entries);
+        assertThat(harness.balance(seller)).isZero();
     }
 
     @Test

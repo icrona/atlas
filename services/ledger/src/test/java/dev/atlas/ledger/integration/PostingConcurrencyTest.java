@@ -222,6 +222,60 @@ class PostingConcurrencyTest {
         assertThat(results.get(0)).hasSize(200).doesNotHaveDuplicates().isSorted();
     }
 
+    @Test
+    void aCorrectionThatRacesARecordingLeavesTheNetRight() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        for (int round = 0; round < 20; round++) {
+            var reference = reference();
+            var recorded = harness.entry(payin(shop, seller, 10, reference));
+            var correction = PostingHarness.reversal(shop, seller, 10, reference, recorded.getId(), 10);
+            var again = payin(shop, seller, 10, reference);
+
+            var accepted = atOnce(2, caller -> () -> {
+                try {
+                    return postUntilAnswered(caller == 0 ? correction : again).hasEntry();
+                } catch (StatusRuntimeException e) {
+                    // Only the recording may lose the race: it came before the correction.
+                    assertThat(caller).isEqualTo(1);
+                    assertThat(PostingHarness.reasonOf(e)).isEqualTo("BANK_REFERENCE_ALREADY_RECORDED");
+                    return false;
+                }
+            });
+
+            assertThat(accepted.get(0)).isTrue();
+            assertThat(harness.count("SELECT net_minor FROM ledger.bank_movements WHERE bank_reference = ?", reference))
+                    .isEqualTo(accepted.get(1) ? 10 : 0);
+        }
+    }
+
+    @Test
+    void oneKeyWithTwoBodiesAtOnceIsAnsweredForOneOfThemOnly() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        for (int round = 0; round < 20; round++) {
+            var one = payin(shop, seller, 10, reference());
+            var other = one.toBuilder().setReason("another body").build();
+
+            var answers = atOnce(8, caller -> () -> {
+                var request = caller % 2 == 0 ? one : other;
+                try {
+                    return postUntilAnswered(request).getEntry().getReason();
+                } catch (StatusRuntimeException e) {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.ALREADY_EXISTS);
+                    assertThat(PostingHarness.reasonOf(e)).isEqualTo("IDEMPOTENCY_CONFLICT");
+                    return "conflict";
+                }
+            });
+
+            // The four callers of one body got the entry, and the four of the other a conflict.
+            assertThat(answers.stream().filter("conflict"::equals)).hasSize(4);
+            assertThat(answers.stream()
+                            .filter(answer -> !answer.equals("conflict"))
+                            .distinct())
+                    .hasSize(1);
+            assertThat(entries(one)).isEqualTo(1);
+        }
+    }
+
     /** As a caller does: a busy or unavailable ledger wrote nothing it did not store, so the same call is sent again. */
     private static PostEntryResponse postUntilAnswered(PostEntryRequest request) throws InterruptedException {
         StatusRuntimeException last = null;
