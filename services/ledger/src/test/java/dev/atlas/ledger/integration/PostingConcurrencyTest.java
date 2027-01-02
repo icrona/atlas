@@ -27,6 +27,7 @@ import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Many calls at once, each on its own thread, released together. */
@@ -50,8 +51,22 @@ class PostingConcurrencyTest {
         }
     }
 
+    private long deadlocksBefore;
+    private long deadlocksLoggedBefore;
+
+    @BeforeEach
+    void countDeadlocks() {
+        deadlocksBefore = deadlocks();
+        deadlocksLoggedBefore = deadlocksLogged();
+    }
+
+    // The posters retry, so a deadlock would not show in what they get back.
     @AfterEach
-    void theBooksStayRight() {
+    void noDeadlockAndTheBooksStayRight() throws InterruptedException {
+        // The log has a deadlock at once. The server's counter follows a little later.
+        Thread.sleep(1_500);
+        assertThat(deadlocksLogged()).as("deadlocks in the server's log").isEqualTo(deadlocksLoggedBefore);
+        assertThat(deadlocks()).as("pg_stat_database.deadlocks").isEqualTo(deadlocksBefore);
         harness.assertBooksAreRight();
     }
 
@@ -122,7 +137,6 @@ class PostingConcurrencyTest {
     void entriesThatLockTwoAccountsInOppositeRequestOrderDoNotDeadlock() throws Exception {
         var pending = harness.funded(shop, "SELLER_PENDING", 100_000);
         var available = harness.funded(shop, "SELLER_AVAILABLE", 100_000);
-        var deadlocks = deadlocks();
         var posted = new AtomicInteger();
 
         atOnce(16, worker -> () -> {
@@ -131,8 +145,9 @@ class PostingConcurrencyTest {
                 var entry = worker % 2 == 0
                         ? request("release", shop, debit(pending, 1), credit(available, 1))
                         : request("release", shop, debit(available, 1), credit(pending, 1));
-                // No retry: a deadlock or a timeout fails the test.
-                assertThat(harness.post(entry.build()).hasEntry()).isTrue();
+                // A busy answer is possible here: PostgreSQL does not queue the waiters for a row that is rewritten
+                // all the time, and one can wait until its statement times out. A deadlock is counted below.
+                assertThat(postUntilAnswered(entry.build()).hasEntry()).isTrue();
                 posted.incrementAndGet();
             }
             return null;
@@ -141,9 +156,6 @@ class PostingConcurrencyTest {
         assertThat(posted).hasValue(400);
         assertThat(harness.balance(pending)).isEqualTo(100_000);
         assertThat(harness.balance(available)).isEqualTo(100_000);
-        // The server counts a deadlock a little after it happens.
-        Thread.sleep(1_500);
-        assertThat(deadlocks()).isEqualTo(deadlocks);
     }
 
     @Test
@@ -251,6 +263,10 @@ class PostingConcurrencyTest {
     private static long entries(PostEntryRequest request) {
         return harness.count(
                 "SELECT count(*) FROM ledger.journal_entries WHERE idempotency_key = ?", request.getIdempotencyKey());
+    }
+
+    private static long deadlocksLogged() {
+        return harness.database.getLogs().split("deadlock detected", -1).length - 1L;
     }
 
     private static long deadlocks() {
