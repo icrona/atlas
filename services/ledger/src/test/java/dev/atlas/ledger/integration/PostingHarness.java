@@ -40,7 +40,7 @@ import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The ledger on its own database, called over gRPC as {@code payments} calls it. The database clock can be moved, and the
+ * The ledger on its own database, called over gRPC with a token of {@code payments} for a command and of {@code edge-api} for a query. The database clock can be moved, and the
  * {@code traceparent} of a call becomes the current span, which is what the Java agent does in the image.
  */
 final class PostingHarness implements AutoCloseable {
@@ -68,7 +68,7 @@ final class PostingHarness implements AutoCloseable {
         var headers = new Metadata();
         headers.put(TraceparentInterceptor.HEADER, TRACEPARENT);
         stub = LedgerServiceGrpc.newBlockingStub(channel)
-                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers), TestTokens.asTheRightCaller());
     }
 
     // More connections than any test has threads, so that the calls of a concurrency test meet in the database and
@@ -90,6 +90,12 @@ final class PostingHarness implements AutoCloseable {
 
     LedgerServiceBlockingStub stub() {
         return stub.withDeadlineAfter(60, TimeUnit.SECONDS);
+    }
+
+    /** A stub that sends this token and nothing of its own, or no token at all for {@code null}. */
+    LedgerServiceBlockingStub stubWith(String token) {
+        var bare = LedgerServiceGrpc.newBlockingStub(channel).withDeadlineAfter(60, TimeUnit.SECONDS);
+        return token == null ? bare : bare.withInterceptors(TestTokens.bearer(token));
     }
 
     String open(UUID marketplace, String type) {

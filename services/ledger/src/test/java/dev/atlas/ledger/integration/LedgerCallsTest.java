@@ -220,7 +220,7 @@ class LedgerCallsTest {
         }
     }
 
-    // No token yet, so the gRPC calls all have platform scope: the marketplace caller is tried on the use case.
+    // The use case itself. The same rule over gRPC, with a tenant token, is in TokenAcceptanceTest.
     @Test
     void aCallerOfOneMarketplaceSeesItsOwnEntriesOnlyAndNoTrialBalance() {
         var theirShop = UUID.randomUUID();

@@ -9,6 +9,12 @@ public record Caller(String service, Optional<MarketplaceId> marketplaceId) {
     /** The only service that posts entries. */
     public static final String PAYMENTS = "payments";
 
+    /** The first caller. It only reads. */
+    public static final String EDGE_API = "edge-api";
+
+    /** Reads two platform accounts and no more. */
+    public static final String RECON = "recon";
+
     public Caller {
         Objects.requireNonNull(service, "service");
         Objects.requireNonNull(marketplaceId, "marketplaceId");

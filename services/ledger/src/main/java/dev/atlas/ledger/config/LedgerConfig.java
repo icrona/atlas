@@ -5,6 +5,8 @@ import static dev.atlas.ledger.config.RequiredSettings.require;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.ledger.adapter.in.grpc.LedgerGrpcService;
+import dev.atlas.ledger.adapter.in.grpc.TokenInterceptor;
+import dev.atlas.ledger.adapter.in.grpc.TokenVerifier;
 import dev.atlas.ledger.adapter.in.ops.OpsServer;
 import dev.atlas.ledger.adapter.out.postgres.ConnectionEviction;
 import dev.atlas.ledger.adapter.out.postgres.JooqPlatformUnitOfWork;
@@ -28,6 +30,7 @@ import dev.atlas.ledger.application.port.out.SchemaVersion;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.application.port.out.TraceContext;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jooq.SQLDialect;
@@ -39,6 +42,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.Environment;
+import org.springframework.grpc.server.GlobalServerInterceptor;
 
 @Configuration(proxyBeanMethods = false)
 class LedgerConfig {
@@ -184,6 +188,13 @@ class LedgerConfig {
             ListEntries listEntries,
             GetTrialBalance getTrialBalance) {
         return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance);
+    }
+
+    // Global: it stands in front of every gRPC method this process serves.
+    @Bean
+    @GlobalServerInterceptor
+    TokenInterceptor tokenInterceptor(Environment environment) {
+        return new TokenInterceptor(new TokenVerifier(CallerKeys.from(environment), Clock.systemUTC()));
     }
 
     @Bean

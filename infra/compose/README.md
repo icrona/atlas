@@ -64,7 +64,7 @@ Inside the network `atlas`, services reach each other by name: `postgres:5432`, 
 ## Configuration
 
 - [`dev.env`](dev.env) holds the development defaults, so a fresh clone needs no other file.
-- Its passwords are public. They are for this stack only.
+- Its passwords and token key pairs are public. They are for this stack only.
 - A variable set in your shell wins over `dev.env`.
 - The root `.env` is optional and git-ignored. It holds `LOCALSTACK_AUTH_TOKEN`, which only `localstack` gets.
   `dev.env` wins over it for every variable that `dev.env` sets, so change those in your shell.

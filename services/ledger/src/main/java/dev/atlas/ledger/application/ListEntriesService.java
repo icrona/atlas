@@ -7,6 +7,7 @@ import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.Caller;
 import dev.atlas.ledger.domain.EntryId;
+import dev.atlas.ledger.domain.PlatformAccounts;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -25,6 +26,11 @@ public final class ListEntriesService implements ListEntries {
 
     @Override
     public EntryPage list(Caller caller, Optional<AccountId> accountId, int limit, Optional<EntryId> cursor) {
+        // The allow-list gives recon one account's entries, so a listing with no account is refused too.
+        if (caller.service().equals(Caller.RECON)
+                && !accountId.equals(Optional.of(PlatformAccounts.BANK_SAFEGUARDING))) {
+            throw new RequestRefusedException(Reason.FORBIDDEN, "recon may list the entries of BANK_SAFEGUARDING only");
+        }
         if (limit < 0) {
             throw new RequestRefusedException(Reason.VALIDATION_FAILED, "A limit is not below zero");
         }

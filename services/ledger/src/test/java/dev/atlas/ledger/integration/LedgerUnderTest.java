@@ -87,6 +87,7 @@ final class LedgerUnderTest {
                 "--LEDGER_DB_TENANT_PASSWORD=" + TENANT_PASSWORD,
                 "--LEDGER_GRPC_PORT=0",
                 "--LEDGER_OPS_PORT=0"));
+        arguments.addAll(List.of(TestTokens.ledgerSettings()));
         arguments.addAll(settings);
         return new SpringApplicationBuilder(LedgerApplication.class)
                 .initializers(initializers)

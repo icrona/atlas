@@ -35,6 +35,7 @@ import io.grpc.Context;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.Currency;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -62,12 +63,9 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
         this.openAccount = openAccount;
     }
 
-    /**
-     * Who is calling. There is no token check yet, so every call is treated as {@code payments} with platform scope.
-     * The token check supplies the caller here, and nowhere else.
-     */
+    /** Who is calling, as {@link TokenInterceptor} found it. Without the interceptor no method runs. */
     private static Caller caller() {
-        return Caller.platform(Caller.PAYMENTS);
+        return Objects.requireNonNull(TokenInterceptor.CALLER.get(), "No token check ran before this call");
     }
 
     @Override

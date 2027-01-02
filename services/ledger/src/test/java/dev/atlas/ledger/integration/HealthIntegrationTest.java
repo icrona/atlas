@@ -30,7 +30,9 @@ class HealthIntegrationTest {
                 assertThat(get(port, "/readyz")).isEqualTo(503);
                 var channel = LedgerUnderTest.channel(ledger);
                 try {
-                    var stub = LedgerServiceGrpc.newBlockingStub(channel).withDeadlineAfter(20, TimeUnit.SECONDS);
+                    var stub = LedgerServiceGrpc.newBlockingStub(channel)
+                            .withInterceptors(TestTokens.asTheRightCaller())
+                            .withDeadlineAfter(20, TimeUnit.SECONDS);
                     assertThatThrownBy(() -> stub.getBalance(balanceOf(LedgerUnderTest.BANK_SAFEGUARDING_ID)))
                             .isInstanceOfSatisfying(
                                     StatusRuntimeException.class,
