@@ -79,7 +79,8 @@ public final class JobMetrics {
         monthsAhead.set(null);
     }
 
-    void leaderChanged(Job job) {
+    /** Also for the outbox relay, which is a job with a thread of its own. */
+    public void leaderChanged(Job job) {
         leaderChanges.add(1, Attributes.of(JOB, job.label()));
     }
 

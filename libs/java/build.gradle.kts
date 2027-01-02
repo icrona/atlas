@@ -17,6 +17,7 @@ dependencies {
     api(platform(libs.spring.boot.bom))
     // In the signatures a service sees.
     api(libs.opentelemetry.api)
+    api(libs.kafka.clients)
     implementation(libs.nimbus.jose.jwt)
 
     testImplementation(libs.junit.jupiter)
@@ -24,6 +25,7 @@ dependencies {
     testImplementation(libs.archunit)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.testcontainers.kafka)
     testImplementation(libs.postgresql)
     testRuntimeOnly(libs.junit.launcher)
 }
@@ -42,16 +44,17 @@ spotless {
     }
 }
 
-// Tests use the same PostgreSQL image as everything else.
-val postgresImage =
-    providers
-        .fileContents(rootProject.layout.projectDirectory.file("versions.env"))
-        .asText
-        .map { text -> text.lineSequence().first { it.startsWith("POSTGRES_IMAGE=") }.substringAfter('=') }
+// Tests use the same images as everything else.
+val versions = providers.fileContents(rootProject.layout.projectDirectory.file("versions.env")).asText
+fun image(name: String) =
+    versions.map { text -> text.lineSequence().first { it.startsWith("$name=") }.substringAfter('=') }
+val postgresImage = image("POSTGRES_IMAGE")
+val kafkaImage = image("KAFKA_IMAGE")
 
 tasks.test {
     useJUnitPlatform()
     systemProperty("atlas.postgres.image", postgresImage.get())
+    systemProperty("atlas.kafka.image", kafkaImage.get())
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

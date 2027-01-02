@@ -24,4 +24,7 @@ public interface LedgerSession {
 
     /** Platform work only. */
     JournalPartitions partitions();
+
+    /** For the relay. Platform work only. */
+    OutboxStore outbox();
 }

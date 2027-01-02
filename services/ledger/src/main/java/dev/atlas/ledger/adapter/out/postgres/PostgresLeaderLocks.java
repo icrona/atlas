@@ -26,6 +26,7 @@ public final class PostgresLeaderLocks implements LeaderLocks, AutoCloseable {
         return switch (job) {
             case TRIAL_BALANCE -> 1;
             case JOURNAL_PARTITIONS -> 2;
+            case OUTBOX_RELAY -> 3;
         };
     }
 

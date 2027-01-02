@@ -40,6 +40,7 @@ dependencies {
     testImplementation(libs.grpc.services)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.testcontainers.kafka)
     testImplementation(libs.postgresql)
     testImplementation(libs.opentelemetry.sdk.testing)
     testRuntimeOnly(libs.junit.launcher)
@@ -120,12 +121,12 @@ spotless {
     }
 }
 
-// Tests use the same PostgreSQL image as everything else.
-val postgresImage =
-    providers
-        .fileContents(rootProject.layout.projectDirectory.file("versions.env"))
-        .asText
-        .map { text -> text.lineSequence().first { it.startsWith("POSTGRES_IMAGE=") }.substringAfter('=') }
+// Tests use the same images as everything else.
+val versions = providers.fileContents(rootProject.layout.projectDirectory.file("versions.env")).asText
+fun image(name: String) =
+    versions.map { text -> text.lineSequence().first { it.startsWith("$name=") }.substringAfter('=') }
+val postgresImage = image("POSTGRES_IMAGE")
+val kafkaImage = image("KAFKA_IMAGE")
 
 tasks.test {
     useJUnitPlatform()
@@ -133,6 +134,7 @@ tasks.test {
     systemProperty("jqwik.database", layout.buildDirectory.file("jqwik-database").get().asFile.path)
     inputs.file("db/init-roles.sh")
     systemProperty("atlas.postgres.image", postgresImage.get())
+    systemProperty("atlas.kafka.image", kafkaImage.get())
     // The tests sign with the committed development keys.
     val devEnv = rootProject.layout.projectDirectory.file("infra/compose/dev.env").asFile
     inputs.file(devEnv)
