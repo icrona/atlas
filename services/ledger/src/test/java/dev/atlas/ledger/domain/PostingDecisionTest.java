@@ -74,11 +74,28 @@ class PostingDecisionTest {
     }
 
     @Test
-    void addsUpSeveralPostingsOnOneAccountBeforeItChecksTheLimit() {
+    void addsUpSeveralPostingsOnOneAccount() {
         var entry = entry(
-                EntryKind.RELEASE, debit(SELLER, 100), credit(SELLER, 100), debit(AVAILABLE, 5), credit(AVAILABLE, 5));
+                EntryKind.RELEASE, debit(SELLER, 100), credit(SELLER, 30), debit(AVAILABLE, 5), credit(AVAILABLE, 75));
 
-        assertThat(decide(entry, net(0), seller(0), available(0))).isInstanceOf(Decision.Posted.class);
+        assertThat(decide(entry, net(0), seller(200), available(10)))
+                .isInstanceOfSatisfying(
+                        Decision.Posted.class,
+                        posted -> assertThat(posted.accounts()).containsExactly(seller(130), available(80)));
+    }
+
+    @Test
+    void checksTheLimitAfterTheWholeEntry() {
+        var entry = entry(EntryKind.RELEASE, debit(SELLER, 100), credit(SELLER, 100));
+
+        assertThat(decide(entry, net(0), seller(0))).isInstanceOf(Decision.Posted.class);
+    }
+
+    @Test
+    void refusesTwoDebitsThatOnlyTogetherOverdraw() {
+        var entry = entry(EntryKind.RELEASE, debit(SELLER, 60), debit(SELLER, 60), credit(AVAILABLE, 120));
+
+        assertThat(decide(entry, net(0), seller(100), available(0))).isInstanceOf(Decision.Refused.class);
     }
 
     @Test

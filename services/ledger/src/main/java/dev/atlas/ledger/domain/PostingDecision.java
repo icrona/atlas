@@ -72,17 +72,11 @@ public final class PostingDecision {
             return refusedBy.get();
         }
 
-        var deltas = new HashMap<AccountId, BigInteger>();
         var bankDelta = BigInteger.ZERO;
         boolean touchesBank = false;
         for (var posting : entry.postings()) {
-            var type = accounts.get(posting.accountId()).type();
-            var amount = BigInteger.valueOf(posting.amount().amountMinor());
-            deltas.merge(
-                    posting.accountId(),
-                    posting.side() == type.normalSide() ? amount : amount.negate(),
-                    BigInteger::add);
-            if (type == AccountType.BANK_SAFEGUARDING) {
+            if (accounts.get(posting.accountId()).type() == AccountType.BANK_SAFEGUARDING) {
+                var amount = BigInteger.valueOf(posting.amount().amountMinor());
                 touchesBank = true;
                 bankDelta = bankDelta.add(posting.side() == Side.DEBIT ? amount : amount.negate());
             }
@@ -125,18 +119,17 @@ public final class PostingDecision {
         var after = new ArrayList<Account>();
         boolean outOfRange = false;
         for (var id : entry.accountsInLockOrder()) {
-            var account = accounts.get(id);
-            var balance =
-                    deltas.get(id).add(BigInteger.valueOf(account.balance().amountMinor()));
-            if (!account.type().mayGoNegative() && balance.signum() < 0) {
+            var own = entry.postings().stream()
+                    .filter(posting -> posting.accountId().equals(id))
+                    .toList();
+            var changed = accounts.get(id).apply(own);
+            if (changed.isEmpty()) {
+                outOfRange = true;
+            } else if (changed.get().breaksLimit()) {
                 var refusal = new StoredAnswer.Refused(RequestHash.of(entry), RefusalReason.INSUFFICIENT_FUNDS);
                 return new Decision.Refused(new AnswerRow(entry.key(), refusal));
-            }
-            if (fitsInLong(balance)) {
-                after.add(account.withBalance(
-                        new Money(balance.longValue(), account.balance().currency())));
             } else {
-                outOfRange = true;
+                after.add(changed.get());
             }
         }
         if (outOfRange) {

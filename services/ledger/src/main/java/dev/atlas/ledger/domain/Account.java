@@ -1,6 +1,9 @@
 package dev.atlas.ledger.domain;
 
+import java.math.BigInteger;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** A named place in the ledger where value sits. Not a bank account. The balance is on the type's normal side. */
 public record Account(AccountId id, AccountType type, Money balance, Owner owner) {
@@ -22,16 +25,22 @@ public record Account(AccountId id, AccountType type, Money balance, Owner owner
     }
 
     /**
-     * The account after one posting. The limit is not checked here: it applies to the balance after the whole entry
-     * ({@link #breaksLimit()}). Fails for a posting on another account, in another currency, or on overflow.
+     * The account after all the postings of one entry on it; empty when the balance does not fit. The postings are added
+     * up first, so their order does not matter. The limit is not checked here ({@link #breaksLimit()}). Fails for a
+     * posting on another account or in another currency.
      */
-    public Account apply(Posting posting) {
-        if (!posting.accountId().equals(id)) {
-            throw new IllegalArgumentException("The posting is on another account");
+    public Optional<Account> apply(List<Posting> postings) {
+        var after = BigInteger.valueOf(balance.amountMinor());
+        for (var posting : postings) {
+            if (!posting.accountId().equals(id) || !posting.amount().currency().equals(balance.currency())) {
+                throw new IllegalArgumentException("The posting is not for this account and its currency");
+            }
+            var amount = BigInteger.valueOf(posting.amount().amountMinor());
+            after = posting.side() == type.normalSide() ? after.add(amount) : after.subtract(amount);
         }
-        var after =
-                posting.side() == type.normalSide() ? balance.plus(posting.amount()) : balance.minus(posting.amount());
-        return withBalance(after);
+        return after.bitLength() < Long.SIZE
+                ? Optional.of(withBalance(new Money(after.longValue(), balance.currency())))
+                : Optional.empty();
     }
 
     public Account withBalance(Money newBalance) {
