@@ -1,6 +1,7 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.sum;
 
 import dev.atlas.ledger.application.port.out.AccountRepository;
@@ -17,11 +18,14 @@ import dev.atlas.ledger.domain.Owner;
 import dev.atlas.ledger.domain.Side;
 import dev.atlas.ledger.domain.TrialBalance;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.jooq.DSLContext;
 
 /** Lives for one transaction: a unit of work makes it. */
@@ -43,9 +47,9 @@ final class JooqAccountRepository implements AccountRepository {
     }
 
     @Override
-    public List<Account> lock(List<AccountId> ids) {
+    public LockedAccounts lock(List<AccountId> ids) {
         // One statement: PostgreSQL sorts first and then locks, so the rows are locked in ascending id order.
-        return sql.select(
+        var locked = sql.select(
                         ACCOUNTS.ID,
                         ACCOUNTS.MARKETPLACE_ID,
                         ACCOUNTS.TYPE,
@@ -56,12 +60,30 @@ final class JooqAccountRepository implements AccountRepository {
                 .where(ACCOUNTS.ID.in(ids.stream().map(AccountId::value).toList()))
                 .orderBy(ACCOUNTS.ID)
                 .forUpdate()
-                .fetch(row -> new Account(
-                        new AccountId(row.value1()),
-                        AccountType.valueOf(row.value3()),
-                        Money.of(row.value4(), row.value5()),
-                        row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2())),
-                        Optional.ofNullable(row.value6()).map(EntryId::new)));
+                .asTable("locked");
+        // The clock is read outside the subquery, which locks. PostgreSQL does not merge a locking subquery into the
+        // query around it, so each row's reading comes after that row's lock, and the last one after all of them. In
+        // the select list of the locking query itself it would be read before the wait for the lock.
+        var rows = sql.select(locked.asterisk(), field("clock_timestamp()", OffsetDateTime.class))
+                .from(locked)
+                .fetch();
+        var accounts = rows.map(row -> new Account(
+                new AccountId(row.get(ACCOUNTS.ID.getName(), UUID.class)),
+                AccountType.valueOf(row.get(ACCOUNTS.TYPE.getName(), String.class)),
+                Money.of(
+                        row.get(ACCOUNTS.BALANCE_MINOR.getName(), Long.class),
+                        row.get(ACCOUNTS.CURRENCY.getName(), String.class)),
+                Optional.ofNullable(row.get(ACCOUNTS.MARKETPLACE_ID.getName(), UUID.class))
+                        .map(marketplace -> Owner.of(new MarketplaceId(marketplace)))
+                        .orElse(Owner.PLATFORM),
+                Optional.ofNullable(row.get(ACCOUNTS.LAST_ENTRY_ID.getName(), UUID.class))
+                        .map(EntryId::new)));
+        var lockedAt = rows.isEmpty()
+                ? Optional.<Instant>empty()
+                : Optional.of(rows.getLast()
+                        .get(rows.fieldsRow().size() - 1, OffsetDateTime.class)
+                        .toInstant());
+        return new LockedAccounts(accounts, lockedAt);
     }
 
     @Override

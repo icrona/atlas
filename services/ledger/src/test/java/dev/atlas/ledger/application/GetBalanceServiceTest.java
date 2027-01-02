@@ -126,7 +126,7 @@ class GetBalanceServiceTest {
         }
 
         @Override
-        public List<Account> lock(List<AccountId> ids) {
+        public LockedAccounts lock(List<AccountId> ids) {
             throw new UnsupportedOperationException();
         }
 
