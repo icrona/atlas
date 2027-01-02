@@ -126,6 +126,12 @@ class GetBalanceServiceTest {
         }
 
         @Override
+        public List<ListedAccount> findPage(
+                Optional<String> ownerRef, Optional<AccountType> type, Optional<AccountId> after, int limit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public List<Account> lock(List<AccountId> ids) {
             throw new UnsupportedOperationException();
         }

@@ -1,8 +1,10 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.sum;
 
+import dev.atlas.ledger.application.ListedAccount;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
 import dev.atlas.ledger.domain.Account;
@@ -40,6 +42,39 @@ final class JooqAccountRepository implements AccountRepository {
                 .where(ACCOUNTS.ID.eq(id.value()))
                 .fetchOptional(row ->
                         new Account(id, AccountType.valueOf(row.value1()), Money.of(row.value2(), row.value3())));
+    }
+
+    @Override
+    public List<ListedAccount> findPage(
+            Optional<String> ownerRef, Optional<AccountType> type, Optional<AccountId> after, int limit) {
+        var wanted = noCondition();
+        if (ownerRef.isPresent()) {
+            wanted = wanted.and(ACCOUNTS.OWNER_REF.eq(ownerRef.get()));
+        }
+        if (type.isPresent()) {
+            wanted = wanted.and(ACCOUNTS.TYPE.eq(type.get().name()));
+        }
+        if (after.isPresent()) {
+            wanted = wanted.and(ACCOUNTS.ID.gt(after.get().value()));
+        }
+        return sql.select(
+                        ACCOUNTS.ID,
+                        ACCOUNTS.MARKETPLACE_ID,
+                        ACCOUNTS.TYPE,
+                        ACCOUNTS.BALANCE_MINOR,
+                        ACCOUNTS.CURRENCY,
+                        ACCOUNTS.OWNER_REF)
+                .from(ACCOUNTS)
+                .where(wanted)
+                .orderBy(ACCOUNTS.ID)
+                .limit(limit)
+                .fetch(row -> new ListedAccount(
+                        new Account(
+                                new AccountId(row.value1()),
+                                AccountType.valueOf(row.value3()),
+                                Money.of(row.value4(), row.value5()),
+                                row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2()))),
+                        Objects.requireNonNullElse(row.value6(), "")));
     }
 
     @Override

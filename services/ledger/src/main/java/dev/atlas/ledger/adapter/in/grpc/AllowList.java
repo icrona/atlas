@@ -26,6 +26,8 @@ final class AllowList {
             LedgerServiceGrpc.getGetBalanceMethod().getFullMethodName();
     private static final String LIST_ENTRIES =
             LedgerServiceGrpc.getListEntriesMethod().getFullMethodName();
+    private static final String LIST_ACCOUNTS =
+            LedgerServiceGrpc.getListAccountsMethod().getFullMethodName();
     private static final String TRIAL_BALANCE =
             LedgerServiceGrpc.getTrialBalanceMethod().getFullMethodName();
 
@@ -51,6 +53,9 @@ final class AllowList {
         if (!(platform ? OPERATOR_ROLES : USER_ROLES).contains(role)) {
             return false;
         }
-        return method.equals(GET_BALANCE) || method.equals(LIST_ENTRIES) || platform && method.equals(TRIAL_BALANCE);
+        return method.equals(GET_BALANCE)
+                || method.equals(LIST_ENTRIES)
+                || method.equals(LIST_ACCOUNTS)
+                || platform && method.equals(TRIAL_BALANCE);
     }
 }
