@@ -1925,12 +1925,14 @@ erDiagram
         uuid fees_account_id
         uuid payouts_in_transit_account_id
         uuid refunds_in_transit_account_id
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     seller_wallets {
         uuid seller_id PK
         uuid marketplace_id
         uuid pending_account_id
         uuid available_account_id
+        timestamptz confirmed_at "written before a repeat is answered"
     }
     payout_destinations {
         uuid seller_id PK
@@ -1968,6 +1970,8 @@ erDiagram
   [claim](#saga-steps-that-call-the-ledger). `claim_request` is the exact bytes sent to the ledger. `next_attempt_at` on
   a claimed row is the recovery lease.
 - `command_log` holds the commands that create no row of their own ([layer 2](#the-six-layers)).
+- `marketplace_accounts` and `seller_wallets` have `confirmed_at` so that a repeated registration writes before it
+  answers, and its commit waits for a standby.
 - Payout and refund ids are name-based, from the scope and key of their command.
 - `seq` orders the outbox. `aggregate_version` grows with each state change and each event of the row, and goes out on
   the event ([the outbox](#the-outbox)).

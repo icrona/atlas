@@ -11,6 +11,7 @@ It implements two methods of `atlas.payments.v1.PaymentsService`
 | `RegisterMarketplace` | Opens the marketplace's three accounts in the ledger, then stores their ids and the fee rule |
 | `RegisterSeller` | Opens the seller's two accounts, then stores the wallet |
 
+- `RegisterSeller` answers `INVALID_STATE` until the marketplace is registered, and does not call the ledger.
 - Both are idempotent on the id. A repeat of a finished one writes `confirmed_at`, commits and answers without the
   ledger. A stored fee rule is never overwritten.
 - A repeat of one that stopped half way asks the ledger again. It opens no account twice.
@@ -44,14 +45,19 @@ caller is `edge-api`. A key of `recon` arrives with milestone 4.
 - One attempt. Only `edge-api` retries.
 - Round robin over the addresses of the name. A name is kept for 2 seconds at most, and a broken connection waits no
   longer than that before it is tried again.
-- The Java agent carries the trace.
+- Each call carries the current trace. [`tools/trace-check.sh`](../../tools/trace-check.sh) does not cover `payments`
+  until a route reaches it (slice 10).
+- `atlas_ledger_answers_total` counts the calls by `method` and `status`.
 
-| The ledger | `payments` answers |
-|---|---|
-| No answer (`UNAVAILABLE`, `ABORTED`) | `UNAVAILABLE` |
-| `DEADLINE_EXCEEDED` | `DEADLINE_EXCEEDED` |
-| `RESOURCE_EXHAUSTED` | `RESOURCE_EXHAUSTED`, `OVERLOADED` |
-| Anything else | `INTERNAL`: a defect |
+| The ledger | Outcome in `payments` | `payments` answers |
+|---|---|---|
+| `ABORTED` | Busy: the same key after a short wait | `UNAVAILABLE` |
+| `RESOURCE_EXHAUSTED` | Shed: not again at once | `RESOURCE_EXHAUSTED`, `OVERLOADED` |
+| `DEADLINE_EXCEEDED` | Unknown: ask again with the same key | `DEADLINE_EXCEEDED` |
+| `UNAVAILABLE`, `INTERNAL`, `UNKNOWN`, `CANCELLED` | Unknown | `UNAVAILABLE` |
+| Anything else | A defect | `INTERNAL` |
+
+The ledger's detail code is kept with the outcome.
 
 ## Database
 
@@ -109,7 +115,7 @@ A committed development key, public or private, stops the start outside `local` 
 
 ## Run
 
-- `make up` builds the image and starts it. Operations are on `127.0.0.1:8083`. gRPC stays inside the network.
+- `make up` builds the image and starts it. Operations are on `127.0.0.1:8084`. gRPC stays inside the network.
 - `migrate` applies the migrations and exits. `healthcheck` asks the instance in the same container.
 - `GET /livez` and `GET /readyz` as on the [ledger](../ledger/README.md#ports-health-and-stopping). Readiness does not
   depend on the ledger or Kafka.
