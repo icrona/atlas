@@ -13,6 +13,7 @@ Run the `make` targets from the repository root.
 | `make smoke` | Checks the running stack. It stops and restarts `ledger` and `postgres`. |
 | `make trace-check` | Checks that one request is one trace across both services and the database. Needs `make up`. |
 | `make e2e` | Opens the console in a browser and checks the balance. Needs `make up` and [Node](../../e2e/README.md). |
+| `make invariants` | Runs [the invariant checker](../../ops/invariant-checker/README.md) once on the ledger's database. Needs a running `postgres`. |
 | `make down` | Removes the containers and volumes of the project `atlas`, and nothing else |
 
 For any other Compose command use `tools/compose.sh`, for example `tools/compose.sh --profile core restart ledger`.
@@ -31,6 +32,7 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | [The console](../../web/README.md) | Built |
 | `cloud` | LocalStack and the [Terraform apply](../terraform/README.md) | Built. Needs a token. |
+| `tools` | [The invariant checker](../../ops/invariant-checker/README.md), one run at a time | Built. `make up` does not start it. |
 
 The [design](../../docs/05-operations-view.md#6-compose-profiles) puts LocalStack in `core`, because later services
 need it. No service needs it in milestone 1, so it has its own profile until one does. That keeps `make up` usable
@@ -87,6 +89,7 @@ make down && make up
 | `ledger` | 512 MB |
 | `ledger-migrate` | 384 MB, and it exits |
 | `edge-api` | 64 MB |
+| `invariant-checker` | 128 MB, and it exits |
 | `console` | 64 MB |
 | `otel-collector` | 128 MB |
 | `tempo` | 192 MB |
