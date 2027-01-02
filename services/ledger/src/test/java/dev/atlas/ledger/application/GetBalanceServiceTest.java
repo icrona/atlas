@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.AnswerStore;
 import dev.atlas.ledger.application.port.out.BankMovementRepository;
+import dev.atlas.ledger.application.port.out.EntryWriter;
 import dev.atlas.ledger.application.port.out.JournalPartitions;
 import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
-import dev.atlas.ledger.application.port.out.Outbox;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.domain.Account;
@@ -18,7 +18,6 @@ import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.Caller;
-import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
@@ -109,7 +108,7 @@ class GetBalanceServiceTest {
         }
 
         @Override
-        public Outbox outbox() {
+        public EntryWriter entryWriter() {
             throw new UnsupportedOperationException();
         }
 
@@ -127,11 +126,6 @@ class GetBalanceServiceTest {
 
         @Override
         public LockedAccounts lock(List<AccountId> ids) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void updateBalances(List<Account> accounts, EntryId entryId) {
             throw new UnsupportedOperationException();
         }
 

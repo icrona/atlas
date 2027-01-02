@@ -12,6 +12,8 @@ import dev.atlas.ledger.domain.RequestHash;
 import dev.atlas.ledger.domain.StoredAnswer;
 import java.util.Optional;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.ResultQuery;
 
 final class JooqAnswerStore implements AnswerStore {
 
@@ -41,15 +43,20 @@ final class JooqAnswerStore implements AnswerStore {
 
     @Override
     public void insert(AnswerRow row) {
+        insert(sql, row).fetch();
+    }
+
+    static ResultQuery<Record1<String>> insert(DSLContext sql, AnswerRow row) {
         var insert = sql.insertInto(ENTRY_ANSWERS)
                 .set(ENTRY_ANSWERS.IDEMPOTENCY_KEY, row.key().value())
                 .set(ENTRY_ANSWERS.REQUEST_HASH, row.answer().requestHash().bytes());
-        switch (row.answer()) {
+        var answered = switch (row.answer()) {
             case StoredAnswer.Accepted accepted ->
-                insert.set(ENTRY_ANSWERS.ENTRY_ID, accepted.entryId().value()).execute();
+                insert.set(ENTRY_ANSWERS.ENTRY_ID, accepted.entryId().value());
             case StoredAnswer.Refused refused ->
-                insert.set(ENTRY_ANSWERS.REFUSAL, refused.reason().name()).execute();
-        }
+                insert.set(ENTRY_ANSWERS.REFUSAL, refused.reason().name());
+        };
+        return answered.returningResult(ENTRY_ANSWERS.IDEMPOTENCY_KEY);
     }
 
     @Override

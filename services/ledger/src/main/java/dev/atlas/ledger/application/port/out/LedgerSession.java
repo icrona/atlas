@@ -13,14 +13,14 @@ public interface LedgerSession {
 
     AccountRepository accounts();
 
-    /** Platform work only, like the three below: the tenant role has no right on these tables. */
+    /** Platform work only, like the three below: the tenant role has no right on what they write. */
     AnswerStore answers();
 
     JournalStore journal();
 
     BankMovementRepository bankMovements();
 
-    Outbox outbox();
+    EntryWriter entryWriter();
 
     /** Platform work only. */
     JournalPartitions partitions();

@@ -2,7 +2,10 @@ package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.sum;
+import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.values;
 
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
@@ -20,13 +23,15 @@ import dev.atlas.ledger.domain.TrialBalance;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.Arrays;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.ResultQuery;
+import org.jooq.Row2;
 
 /** Lives for one transaction: a unit of work makes it. */
 final class JooqAccountRepository implements AccountRepository {
@@ -86,20 +91,22 @@ final class JooqAccountRepository implements AccountRepository {
         return new LockedAccounts(accounts, lockedAt);
     }
 
-    @Override
-    public void updateBalances(List<Account> accounts, EntryId entryId) {
-        var updated = sql.batch(accounts.stream()
-                        .map(account -> sql.update(ACCOUNTS)
-                                .set(ACCOUNTS.BALANCE_MINOR, account.balance().amountMinor())
-                                .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
-                                .set(ACCOUNTS.LAST_ENTRY_ID, entryId.value())
-                                .where(ACCOUNTS.ID.eq(account.id().value())))
-                        .toList())
-                .execute();
-        // Anything else means a balance is not what the entry says. Thrown, so that nothing of the entry stays.
-        if (Arrays.stream(updated).anyMatch(count -> count != 1)) {
-            throw new IllegalStateException("A balance update did not change exactly one account");
-        }
+    /** The update of all the balances at once, returning the id of each account it changed. */
+    @SuppressWarnings("unchecked") // An array of a generic type, which values() takes.
+    static ResultQuery<Record1<UUID>> updateBalances(DSLContext sql, List<Account> accounts, EntryId entryId) {
+        var changes = values(accounts.stream()
+                        .map(account -> row(
+                                val(account.id().value(), ACCOUNTS.ID),
+                                val(account.balance().amountMinor(), ACCOUNTS.BALANCE_MINOR)))
+                        .toArray(Row2[]::new))
+                .as("change", "id", "balance_minor");
+        return sql.update(ACCOUNTS)
+                .set(ACCOUNTS.BALANCE_MINOR, changes.field("balance_minor", Long.class))
+                .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
+                .set(ACCOUNTS.LAST_ENTRY_ID, entryId.value())
+                .from(changes)
+                .where(ACCOUNTS.ID.eq(changes.field("id", UUID.class)))
+                .returningResult(ACCOUNTS.ID);
     }
 
     @Override

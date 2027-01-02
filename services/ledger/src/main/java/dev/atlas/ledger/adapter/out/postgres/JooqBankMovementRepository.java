@@ -5,6 +5,8 @@ import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.BANK_MOVE
 import dev.atlas.ledger.application.port.out.BankMovementRepository;
 import dev.atlas.ledger.domain.BankMovement;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.ResultQuery;
 
 final class JooqBankMovementRepository implements BankMovementRepository {
 
@@ -45,14 +47,10 @@ final class JooqBankMovementRepository implements BankMovementRepository {
         sql.execute("ROLLBACK TO SAVEPOINT bank_net");
     }
 
-    @Override
-    public void save(BankMovement movement) {
-        int updated = sql.update(BANK_MOVEMENTS)
+    static ResultQuery<Record1<String>> updateNet(DSLContext sql, BankMovement movement) {
+        return sql.update(BANK_MOVEMENTS)
                 .set(BANK_MOVEMENTS.NET_MINOR, movement.netMinor())
                 .where(BANK_MOVEMENTS.BANK_REFERENCE.eq(movement.bankReference()))
-                .execute();
-        if (updated != 1) {
-            throw new IllegalStateException("The net of a bank reference was not updated exactly once");
-        }
+                .returningResult(BANK_MOVEMENTS.BANK_REFERENCE);
     }
 }

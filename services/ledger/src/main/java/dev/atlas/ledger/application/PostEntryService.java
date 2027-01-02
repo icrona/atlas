@@ -1,6 +1,7 @@
 package dev.atlas.ledger.application;
 
 import dev.atlas.ledger.application.RequestRefusedException.Reason;
+import dev.atlas.ledger.application.port.out.EntryWriter.EntryWrite;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.TraceContext;
@@ -170,12 +171,17 @@ public final class PostEntryService implements PostEntry {
                 .toList();
         var hash = RequestHash.of(posted.entry().entry());
 
-        session.accounts().updateBalances(posted.accounts(), entry.id());
-        session.journal().insert(entry, postingIds, hash, traceparent);
-        posted.bankMovement().ifPresent(session.bankMovements()::save);
-        session.answers().insert(posted.answer());
-        var event = posted.event();
-        session.outbox().add(event.eventId(), entry, event.aggregateVersion(), event.occurredAt(), traceparent);
+        // One call, not one for each table: the accounts are locked until the commit that follows.
+        session.entryWriter()
+                .write(new EntryWrite(
+                        posted.accounts(),
+                        entry,
+                        postingIds,
+                        hash,
+                        posted.bankMovement(),
+                        posted.answer(),
+                        posted.event(),
+                        traceparent));
         return new PostResult.Accepted(entry);
     }
 

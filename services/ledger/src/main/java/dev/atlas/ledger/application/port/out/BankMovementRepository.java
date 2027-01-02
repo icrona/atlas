@@ -1,7 +1,5 @@
 package dev.atlas.ledger.application.port.out;
 
-import dev.atlas.ledger.domain.BankMovement;
-
 /** Outbound port: the net of each bank reference. */
 public interface BankMovementRepository {
 
@@ -10,6 +8,4 @@ public interface BankMovementRepository {
 
     /** Takes back the last {@link #lockNet}, with the row if it added one. */
     void undoLock();
-
-    void save(BankMovement movement);
 }

@@ -9,10 +9,10 @@ import dev.atlas.ledger.application.MissingPartitionException;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.AnswerStore;
 import dev.atlas.ledger.application.port.out.BankMovementRepository;
+import dev.atlas.ledger.application.port.out.EntryWriter;
 import dev.atlas.ledger.application.port.out.JournalPartitions;
 import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
-import dev.atlas.ledger.application.port.out.Outbox;
 import java.sql.SQLException;
 import java.sql.SQLTransientException;
 import java.time.Instant;
@@ -48,7 +48,7 @@ final class JooqTransactions {
         var answers = new JooqAnswerStore(sql);
         var journal = new JooqJournalStore(sql);
         var bankMovements = new JooqBankMovementRepository(sql);
-        var outbox = new JooqOutbox(sql);
+        var entryWriter = new JooqEntryWriter(sql);
         var partitions = new JooqJournalPartitions(sql);
         return new LedgerSession() {
             @Override
@@ -81,8 +81,8 @@ final class JooqTransactions {
             }
 
             @Override
-            public Outbox outbox() {
-                return outbox;
+            public EntryWriter entryWriter() {
+                return entryWriter;
             }
 
             @Override
