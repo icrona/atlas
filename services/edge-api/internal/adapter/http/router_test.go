@@ -130,8 +130,8 @@ func TestSlice8TheQueryReachesTheRouteAndNotTheSpan(t *testing.T) {
 		t.Fatalf("%d spans", len(spans.Ended()))
 	}
 	for _, attribute := range spans.Ended()[0].Attributes() {
-		if attribute.Key == "url.query" || strings.Contains(attribute.Value.Emit(), "someone") {
-			t.Errorf("the span holds %s=%s", attribute.Key, attribute.Value.Emit())
+		if attribute.Key == "url.query" || strings.Contains(attribute.Value.String(), "someone") {
+			t.Errorf("the span holds %s=%s", attribute.Key, attribute.Value.String())
 		}
 	}
 }
