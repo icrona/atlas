@@ -14,8 +14,6 @@ import dev.atlas.libs.outbox.OutboxRelay;
 import dev.atlas.libs.outbox.RelayProducers;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.OpenTelemetry;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.time.Duration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -58,7 +56,7 @@ class RelayConfig {
                 require(environment, "LEDGER_DB_URL"),
                 require(environment, "LEDGER_DB_USER"),
                 require(environment, "LEDGER_DB_PASSWORD"),
-                "ledger:" + Job.OUTBOX_RELAY.label() + ":" + instance());
+                "ledger:" + Job.OUTBOX_RELAY.label() + ":" + InstanceName.get());
         var leadership = new Leadership(locks);
         var retry = environment.getProperty("LEDGER_LEADER_RETRY_INTERVAL", Duration.class, Duration.ofSeconds(5));
         return new OutboxRelay(
@@ -84,13 +82,5 @@ class RelayConfig {
     @Bean
     ApplicationListener<ContextClosedEvent> stopRelay(OutboxRelay relay) {
         return event -> relay.close();
-    }
-
-    private static String instance() {
-        try {
-            return InetAddress.getLocalHost().getHostName();
-        } catch (UnknownHostException e) {
-            return "unknown";
-        }
     }
 }

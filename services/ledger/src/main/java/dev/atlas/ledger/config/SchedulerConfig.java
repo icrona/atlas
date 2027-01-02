@@ -40,7 +40,10 @@ class SchedulerConfig {
         return new PostgresLeaderLocks(
                 require(environment, "LEDGER_DB_URL"),
                 require(environment, "LEDGER_DB_USER"),
-                require(environment, "LEDGER_DB_PASSWORD"));
+                require(environment, "LEDGER_DB_PASSWORD"),
+                // One session for both jobs, named after them and the instance.
+                "ledger:" + Job.TRIAL_BALANCE.label() + "," + Job.JOURNAL_PARTITIONS.label() + ":"
+                        + InstanceName.get());
     }
 
     @Bean

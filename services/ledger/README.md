@@ -90,7 +90,7 @@ Publishes each `EntryPosted` row to `ledger.entries.v1`, keyed by the entry id
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `atlas_outbox_oldest_unpublished_age_seconds` | | Age of the oldest unpublished row; 0 with none. The leader only. |
+| `atlas_outbox_oldest_unpublished_age_seconds` | | Age of the oldest row taken to be published; 0 with none, no value before the first read. The leader only. |
 | `atlas_leader_lock_changes_total` | `job` = `outbox-relay` | Times this instance took or lost the lead |
 
 ## How an entry is posted
@@ -281,7 +281,8 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 
 - No runtime role can update or delete a journal row, or change the schema.
 - The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and one connection of
-  `ledger_platform` for readiness, one for the leader locks of the jobs and, with Kafka, one for the relay's.
+  `ledger_platform` for readiness, one for the leader locks of the jobs (`ledger:trial-balance,journal-partitions:<host name>`) and, with Kafka, one for
+  the relay's.
 - Every connection is read committed, which the locking relies on.
 - [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
   It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,

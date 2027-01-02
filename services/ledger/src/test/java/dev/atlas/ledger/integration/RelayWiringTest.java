@@ -57,6 +57,10 @@ class RelayWiringTest {
                 assertThat(result.next()).isTrue();
                 assertThat(result.getInt(1)).isEqualTo(1);
             }
+            // So does the session of the scheduled jobs.
+            assertThat(harness.count("SELECT count(*) FROM pg_stat_activity"
+                            + " WHERE application_name LIKE 'ledger:trial-balance,journal-partitions:_%'"))
+                    .isEqualTo(1);
         }
     }
 
