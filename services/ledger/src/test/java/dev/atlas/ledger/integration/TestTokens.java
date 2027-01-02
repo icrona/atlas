@@ -112,7 +112,13 @@ final class TestTokens {
             claims.put("iss", issuer);
             claims.put("aud", "ledger");
             claims.put("sub", "test");
-            claims.put("role", issuer.equals("edge-api") ? "ops_admin" : "marketplace_api");
+            claims.put(
+                    "role",
+                    switch (issuer) {
+                        case "edge-api" -> "ops_admin";
+                        case "recon" -> "service";
+                        default -> "marketplace_api";
+                    });
             claims.put("scope", "platform");
             claims.put("iat", now);
             claims.put("exp", now + 60);

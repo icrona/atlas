@@ -13,10 +13,16 @@ import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc.LedgerServiceBlockingStub
 import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
 import io.grpc.Status;
+import io.grpc.reflection.v1.ServerReflectionGrpc;
+import io.grpc.reflection.v1.ServerReflectionRequest;
+import io.grpc.reflection.v1.ServerReflectionResponse;
+import io.grpc.stub.StreamObserver;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -33,7 +39,8 @@ class TokenAcceptanceTest {
 
     @BeforeAll
     static void start() {
-        harness = PostingHarness.start();
+        // Reflection is off by default. It is on here, to show that it is refused when somebody turns it on.
+        harness = PostingHarness.startWith("--spring.grpc.server.reflection.enabled=true");
         mine = harness.funded(SHOP, "SELLER_PENDING", 100);
         theirs = harness.funded(OTHER_SHOP, "SELLER_PENDING", 100);
     }
@@ -188,6 +195,62 @@ class TokenAcceptanceTest {
                 () -> payments.openAccount(opening("account:" + UUID.randomUUID(), OTHER_SHOP, "SELLER_PENDING")));
 
         assertThat(harness.written()).isEqualTo(before);
+    }
+
+    @Test
+    void aMarketplaceTokenMayNotPostAnEntryThatNamesNoMarketplace() {
+        var onPlatformAccounts = PostingHarness.request(
+                        "unmatched", null, PostingHarness.debit(BANK, 1), PostingHarness.credit(SUSPENSE, 1))
+                .setBankReference(reference())
+                .build();
+        var before = harness.written();
+
+        assertForbidden(() -> harness.stubWith(
+                        TestTokens.from("payments").marketplace(SHOP).sign())
+                .postEntry(onPlatformAccounts));
+        assertThat(harness.written()).isEqualTo(before);
+
+        var posted = harness.stubWith(TestTokens.from("payments").sign()).postEntry(onPlatformAccounts);
+        assertThat(posted.hasEntry()).isTrue();
+    }
+
+    // It lists the API, so it needs a token like the rest, and no caller is allowed it.
+    @Test
+    void theReflectionServiceIsRefused() throws Exception {
+        assertThat(reflect(null)).isEqualTo(Status.Code.UNAUTHENTICATED);
+        assertThat(reflect(TestTokens.from("edge-api").sign())).isEqualTo(Status.Code.PERMISSION_DENIED);
+    }
+
+    private static Status.Code reflect(String token) throws Exception {
+        var channel = LedgerUnderTest.channel(harness.ledger);
+        try {
+            var stub = ServerReflectionGrpc.newStub(channel);
+            if (token != null) {
+                stub = stub.withInterceptors(TestTokens.bearer(token));
+            }
+            var outcome = new CompletableFuture<Status.Code>();
+            var requests = stub.serverReflectionInfo(new StreamObserver<ServerReflectionResponse>() {
+                @Override
+                public void onNext(ServerReflectionResponse value) {
+                    outcome.complete(Status.Code.OK);
+                }
+
+                @Override
+                public void onError(Throwable failure) {
+                    outcome.complete(Status.fromThrowable(failure).getCode());
+                }
+
+                @Override
+                public void onCompleted() {
+                    outcome.complete(Status.Code.OK);
+                }
+            });
+            requests.onNext(
+                    ServerReflectionRequest.newBuilder().setListServices("").build());
+            return outcome.get(30, TimeUnit.SECONDS);
+        } finally {
+            channel.shutdownNow();
+        }
     }
 
     private static List<Consumer<LedgerServiceBlockingStub>> everyMethod() {

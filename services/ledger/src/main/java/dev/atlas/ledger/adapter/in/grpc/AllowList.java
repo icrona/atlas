@@ -11,9 +11,11 @@ import java.util.Set;
  */
 final class AllowList {
 
+    // The role of a call that a service starts itself.
+    private static final String SERVICE = "service";
     private static final Set<String> OPERATOR_ROLES = Set.of("ops_viewer", "ops_agent", "ops_admin");
-    // The five console roles, and the role of a call made with an API key.
-    private static final Set<String> EDGE_ROLES = Set.of(
+    // The five console roles, and the role of a call made with an API key: what a user's call can carry.
+    private static final Set<String> USER_ROLES = Set.of(
             "ops_viewer", "ops_agent", "ops_admin", "marketplace_viewer", "marketplace_admin", "marketplace_api");
 
     private static final String POST_ENTRY =
@@ -33,8 +35,11 @@ final class AllowList {
     static Optional<Caller> admit(String method, TokenIdentity token) {
         boolean platform = token.marketplaceId().isEmpty();
         boolean allowed = switch (token.issuer()) {
-            case Caller.PAYMENTS -> method.equals(POST_ENTRY) || method.equals(OPEN_ACCOUNT);
-            case Caller.RECON -> platform && (method.equals(GET_BALANCE) || method.equals(LIST_ENTRIES));
+            case Caller.PAYMENTS ->
+                (SERVICE.equals(token.role()) || USER_ROLES.contains(token.role()))
+                        && (method.equals(POST_ENTRY) || method.equals(OPEN_ACCOUNT));
+            case Caller.RECON ->
+                SERVICE.equals(token.role()) && platform && (method.equals(GET_BALANCE) || method.equals(LIST_ENTRIES));
             case Caller.EDGE_API -> edgeApi(method, platform, token.role());
             default -> false;
         };
@@ -43,7 +48,7 @@ final class AllowList {
 
     // Queries only. Platform scope is for operators, and the trial balance has no narrower one.
     private static boolean edgeApi(String method, boolean platform, String role) {
-        if (!(platform ? OPERATOR_ROLES : EDGE_ROLES).contains(role)) {
+        if (!(platform ? OPERATOR_ROLES : USER_ROLES).contains(role)) {
             return false;
         }
         return method.equals(GET_BALANCE) || method.equals(LIST_ENTRIES) || platform && method.equals(TRIAL_BALANCE);

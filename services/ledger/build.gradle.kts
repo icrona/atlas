@@ -36,6 +36,7 @@ dependencies {
     testImplementation(libs.assertj)
     testImplementation(libs.archunit)
     testImplementation(libs.jqwik)
+    testImplementation(libs.grpc.services)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.postgresql)

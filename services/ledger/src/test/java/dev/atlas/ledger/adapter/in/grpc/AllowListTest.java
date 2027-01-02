@@ -23,7 +23,8 @@ class AllowListTest {
                     var marketplace = platform
                             ? Optional.<MarketplaceId>empty()
                             : Optional.of(new MarketplaceId(UUID.randomUUID()));
-                    var token = new TokenIdentity(issuer, "s", "ops_viewer", marketplace);
+                    var role = issuer.equals("recon") ? "service" : "ops_viewer";
+                    var token = new TokenIdentity(issuer, "s", role, marketplace);
                     if (AllowList.admit(method.getFullMethodName(), token).isPresent()) {
                         allowed.add(
                                 issuer + " " + method.getBareMethodName() + (platform ? " platform" : " marketplace"));
@@ -45,6 +46,26 @@ class AllowListTest {
                         "payments OpenAccount marketplace",
                         "recon GetBalance platform",
                         "recon ListEntries platform");
+    }
+
+    @Test
+    void aServiceCarriesItsOwnRoleOrOneOfAUser() {
+        var post = LedgerServiceGrpc.getPostEntryMethod().getFullMethodName();
+        var read = LedgerServiceGrpc.getGetBalanceMethod().getFullMethodName();
+
+        for (var role : List.of("service", "marketplace_api", "marketplace_admin", "ops_agent")) {
+            assertThat(AllowList.admit(post, new TokenIdentity("payments", "s", role, Optional.empty())))
+                    .isPresent();
+        }
+        assertThat(AllowList.admit(post, new TokenIdentity("payments", "s", "root", Optional.empty())))
+                .isEmpty();
+        for (var role : List.of("ops_admin", "marketplace_api", "root")) {
+            assertThat(AllowList.admit(read, new TokenIdentity("recon", "s", role, Optional.empty())))
+                    .isEmpty();
+        }
+        // edge-api starts no call to the ledger of its own.
+        assertThat(AllowList.admit(read, new TokenIdentity("edge-api", "s", "service", Optional.empty())))
+                .isEmpty();
     }
 
     @Test
