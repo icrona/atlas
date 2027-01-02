@@ -1,12 +1,23 @@
 # Atlas
 
-Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core.
+Atlas is a wallet and payout platform for marketplaces, with a double-entry ledger at its core. It is a demonstration
+system: it will move no real money and will talk to a simulated bank.
 
-**Status: design approved. Milestone 1 is being built. A first slice runs.**
+**Status: design approved. Milestone 1, the walking skeleton, is built. No money moves yet.** A console page shows a
+balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database. One
+piece is left for the repository owner to build: the `X-Trace-Id` response header.
 
-It is a demonstration system. It will move no real money and will talk to a simulated bank.
+**Where to go**
 
-**Four things to read**
+| If you want | Read |
+|---|---|
+| To judge the design in five minutes | The four links below |
+| To run it | [Prerequisites](#prerequisites), then [Run it](#run-it) |
+| To see what milestone 1 proves, and what it does not | [The results](docs/handover/M1-results.md) of [the brief](docs/handover/M1.md) |
+| The whole design | [`docs/README.md`](docs/README.md) |
+| To integrate a marketplace with it (designed, not built) | [The integration guide](docs/integration-guide.md) |
+
+**Four things to read** (the design; most of it is not built yet)
 
 1. Exactly once with a bank that times out: [how one instruction takes effect once](docs/04-system-design.md#2-exactly-once)
    and [a payout with an unknown outcome](docs/04-system-design.md#s6-payout-with-an-unknown-outcome).
@@ -17,6 +28,8 @@ It is a demonstration system. It will move no real money and will talk to a simu
    through the bank touches.
 4. [Running as a distributed system](docs/03-architecture.md#7-running-as-a-distributed-system): several instances of
    every service, and staying correct when one is lost.
+
+The system as designed:
 
 ```mermaid
 flowchart LR
@@ -32,37 +45,61 @@ flowchart LR
     BANK -->|"notifications, statement file"| ATLAS
 ```
 
-The full design starts at [`docs/README.md`](docs/README.md).
-If you develop for a marketplace, start with the [integration guide](docs/integration-guide.md).
+## Prerequisites
 
-## Run what exists
+To run the stack:
 
-Today a console page, two services, PostgreSQL and a telemetry stack run: the page shows a balance that `edge-api`
-(Go) reads from `ledger` (Java) over gRPC. You need Docker with the Compose plugin, `make` and `curl`. `make smoke` and
-`make trace-check` also need Python 3. `make e2e` needs Node and [a browser download](e2e/README.md).
+- Docker with the Compose plugin. Give Docker 8 GB of memory and several GB of free disk. It has only been run with
+  8 GB and 4 CPUs; idle, the containers use about 1.3 GiB.
+- `make`, `git`, `bash` and `curl`.
+- A connection to the internet for the first build.
+
+To check it, test it and lint it, also:
+
+| Tool | Version | Needed by |
+|---|---|---|
+| Python 3 | any recent one | `make smoke`, `make trace-check`, `make lint-docs`, `make lint-env` |
+| Node | as in [`versions.env`](versions.env) | `make e2e`, `make test-web`, `make lint-web`, `make lint-e2e` |
+| JDK | as in [`versions.env`](versions.env) | `make test-java`, `make lint-java` |
+| Go | as in [`versions.env`](versions.env) | `make test-go`, `make lint-go` |
+
+It has been run on an Intel Mac with Docker on Colima. The pull-request workflow runs it on Ubuntu. If Docker is not at
+its default socket, see [the Compose stack](infra/compose/README.md#a-docker-that-is-not-at-the-default-socket).
+
+## Run it
 
 ```sh
-make up      # build, start and wait until healthy; the first build takes several minutes
-curl -i http://127.0.0.1:8080/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance
-make smoke   # check the running stack
-make trace-check  # check that one request is one trace
-make e2e     # open the console in a browser and check the balance
-make down    # remove the containers and their data
+git clone https://github.com/icrona/atlas.git
+cd atlas
+make up
 ```
 
-The console is at <http://127.0.0.1:8090>. It shows the balance of the bank safeguarding account, `0.00 SGD`, because
-no money moves yet. It has no login.
+The first build is slow. It took about 16 minutes on an Intel laptop with the base images already downloaded, and a
+later start between 40 seconds and 3 minutes. `make up` ends with the addresses and a `curl` line to try. No token and no
+`.env` file are needed for it.
 
-Grafana is at <http://127.0.0.1:3000>, with no login: [how to find a trace](infra/observability/README.md).
-`make up-core` starts the stack without the console and telemetry.
+| What | Where |
+|---|---|
+| The console | <http://127.0.0.1:8090>: the balance of the bank safeguarding account, `0.00 SGD`, because no money moves yet |
+| The API | <http://127.0.0.1:8080/dev/v1/accounts/00000000-0000-7000-8000-000000000001/balance> |
+| Grafana | <http://127.0.0.1:3000>: [how to find the trace of a request](infra/observability/README.md#find-a-trace-in-grafana) |
 
-The `X-Trace-Id` header is not built yet. More: [the Compose stack](infra/compose/README.md),
-[the console](web/README.md).
+Neither the console nor Grafana has a login yet. All ports are bound to your machine only.
+
+```sh
+make smoke        # check the running stack; stops and restarts the ledger and PostgreSQL
+make trace-check  # check that one request is one trace
+(cd e2e && npm ci && npx playwright install chromium)   # once: downloads the browser
+make e2e          # open the console in a browser and check the balance
+make down         # remove the containers and their data
+```
+
+`make up-core` starts the stack without the console and telemetry. `make help` lists every target.
 
 ### The cloud part
 
 Terraform creates the first cloud resources (a bucket, queues, keys, a secret) on LocalStack, a local emulator of AWS.
-Nothing else needs it yet, and everything above runs without it. It needs a token of your own:
+No service uses them yet, and everything above runs without it. It needs a token of your own:
 
 1. Create a free account at <https://app.localstack.cloud/> and copy your auth token. The free plan is for
    non-commercial use.
@@ -72,27 +109,49 @@ Nothing else needs it yet, and everything above runs without it. It needs a toke
 
 More: [the Terraform code](infra/terraform/README.md).
 
+## Tests and linters
+
+| Command | Does | Needs |
+|---|---|---|
+| `make test` | Unit and integration tests of Java, Go and the console | Docker, JDK, Go, Node |
+| `make lint` | All linters, the architecture rules, the contract checks and the document links | All of the tools above |
+| `make generate` | Writes the code generated from `contracts/` | Docker, JDK, Go, Node |
+
+The Java tests start containers with Testcontainers. With Colima, [two variables](services/ledger/README.md#build-and-test)
+say where Docker is. The pull-request workflow is [`.github/workflows/pr.yml`](.github/workflows/pr.yml); code scanning
+is [`codeql.yml`](.github/workflows/codeql.yml).
+
+## Pinned images
+
+Dependabot proposes updates for the actions, the Gradle, Go and npm packages, the Dockerfiles and the Terraform
+provider. It does not see [`versions.env`](versions.env). The images and tool versions there are updated by hand:
+
+1. `make pins` lists every pinned image with its tag.
+2. Check each against the publisher's releases. Change the tag and the digest together.
+3. Some versions are written twice (a Dockerfile, `go.mod`, `.nvmrc`, `versions.tf`). Change both.
+   `make pins` fails when `versions.env` and a Dockerfile pin one image differently.
+
+## Repository map
+
+| Path | What it holds |
+|---|---|
+| [`services/`](services/README.md) | `edge-api` (Go) and `ledger` (Java) |
+| [`web/`](web/README.md) | The React console, one page |
+| [`contracts/`](contracts/README.md) | protobuf and OpenAPI files |
+| [`e2e/`](e2e/README.md) | The Playwright test |
+| [`infra/`](infra/README.md) | Docker Compose, Terraform and the telemetry configuration |
+| `tools/` | The scripts behind the `make` targets |
+| [`docs/`](docs/README.md) | The design, the decisions, the spike notes and the milestone briefs |
+| [`sim/`](sim/README.md), [`ops/`](ops/README.md) | Empty so far: the simulated bank, and the operations tooling |
+
 ## How this project is built
 
 Claude Code, Anthropic's coding agent, writes Atlas under the direction and review of the repository owner. The owner
 chooses the problem, makes the design decisions, reviews every change and will operate the result.
 
 - Decisions are recorded as ADRs (architecture decision records) in [`docs/adr/`](docs/adr/).
-- Each milestone will be built from a written brief in `docs/handover/`.
+- Each milestone is built from a written brief in [`docs/handover/`](docs/handover/M1.md).
 - The rules the agent works under are in [`CLAUDE.md`](CLAUDE.md).
-
-## Planned layout
-
-| Path | What it will hold |
-|---|---|
-| `services/` | Backend services, in Java and Go, one folder per bounded context |
-| `sim/` | Simulated external systems, such as the bank |
-| `web/` | The React console |
-| `contracts/` | protobuf, OpenAPI and event schemas |
-| `e2e/` | End-to-end tests |
-| `infra/` | Docker Compose, Terraform, Helm charts for Kubernetes and observability configuration |
-| `ops/` | The invariant checker, game days (failure drills), runbooks and load tests |
-| `docs/` | The design now. Later also milestone briefs, deep dives and postmortems. |
 
 ## Licence
 

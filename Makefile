@@ -5,8 +5,8 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-terraform breaking e2e generate \
-	generate-java generate-go generate-web
+.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform \
+	lint-ci lint-env pins breaking e2e generate generate-java generate-go generate-web
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
@@ -38,6 +38,10 @@ smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
 trace-check: ## Check that one request is one trace across both services and the database (after "make up")
 	tools/trace-check.sh
 
+# Says what is missing, instead of "command not found".
+need-npm = @command -v npm >/dev/null || { echo "This needs Node $(NODE_VERSION) and npm. See README.md, Prerequisites." >&2; exit 1; }
+need-go = @command -v go >/dev/null || { echo "This needs Go $(GO_VERSION). See README.md, Prerequisites." >&2; exit 1; }
+
 test: test-java test-go test-web ## Run the unit and integration tests
 
 test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
@@ -46,7 +50,7 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
 
-lint: lint-docs lint-contracts lint-java lint-go lint-web lint-terraform ## Run the linters that exist
+lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
 lint-java: ## Check Java formatting and architecture rules
 	./gradlew spotlessCheck :ledger:test --tests 'dev.atlas.ledger.architecture.*'
@@ -60,11 +64,25 @@ test-web: web/node_modules/.package-lock.json ## Run the console tests (needs No
 lint-web: web/node_modules/.package-lock.json ## ESLint, formatting and types of the console
 	cd web && npm run lint
 
+lint-e2e: e2e/node_modules/.package-lock.json ## ESLint, formatting and types of the end-to-end tests
+	cd e2e && npm run lint
+
+lint-ci: ## actionlint on the workflows and shellcheck on the shell scripts (needs Docker)
+	tools/lint-ci.sh
+
+lint-env: ## Check that .env.example lists exactly the variables that are read
+	python3 tools/check_env_example.py
+
+pins: ## List every pinned image, to review by hand
+	tools/check-pins.sh
+
 # npm writes this file on every install, so packages are installed again only when the package files change.
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	$(need-npm)
 	cd web && npm ci --no-fund
 
 e2e/node_modules/.package-lock.json: e2e/package.json e2e/package-lock.json
+	$(need-npm)
 	cd e2e && npm ci --no-fund
 
 lint-terraform: ## Format, validate and policy scan of infra/terraform (needs Docker)
@@ -89,6 +107,7 @@ generate-java:
 	./gradlew generateProto
 
 generate-go:
+	$(need-go)
 	tools/generate-go.sh
 
 generate-web: web/node_modules/.package-lock.json

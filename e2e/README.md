@@ -6,6 +6,10 @@ Playwright tests that drive the console in a browser, against the running stack.
 |---|---|
 | `the console shows the balance of the bank safeguarding account` | The page reads `0.00 SGD` through `edge-api` and `ledger`, with no error in the browser's console ([acceptance test 13](../docs/handover/M1.md#acceptance-tests)) |
 
+## Check it
+
+`make lint-e2e` runs ESLint, the Prettier format check and the type check.
+
 ## Run it
 
 From the repository root, with the Node version in [`versions.env`](../versions.env):

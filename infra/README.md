@@ -8,5 +8,5 @@
 
 Not built yet:
 
-- The Helm charts for the reference topology, under `helm/`.
-- The identity provider's realm file: its users, clients and rules, with no credentials in it.
+- The Helm charts for the reference topology, under `helm/` (milestone 5).
+- The identity provider's realm file: its users, clients and rules, with no credentials in it (milestone 3).

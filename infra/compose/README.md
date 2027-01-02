@@ -69,6 +69,7 @@ Inside the network `atlas`, services reach each other by name: `postgres:5432`, 
 - The root `.env` is optional and git-ignored. It holds `LOCALSTACK_AUTH_TOKEN`, which only `localstack` gets.
   `dev.env` wins over it for every variable that `dev.env` sets, so change those in your shell.
 - `ATLAS_ENV_FILE=/dev/null` runs as if there were no `.env`.
+- [`.env.example`](../../.env.example) lists every variable.
 
 ## Reset
 
@@ -108,3 +109,6 @@ export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 ```
 
 A Docker context set with `docker context use` works too.
+
+Colima shares only your home folder with its virtual machine by default. Clone the repository under it: elsewhere the
+containers cannot mount their configuration files, and `make up` fails with "not a directory".
