@@ -56,8 +56,23 @@ Both run on the leader only ([architecture, section 7.2](../../docs/03-architect
 - A stop, or the end of the session, frees the locks.
 - The jobs' work uses the pool of `ledger_platform`. A run that gets no connection within 250 ms is left out and
   counted.
-- A run that fails is logged at `ERROR` and runs again at its next turn.
+- A run that fails is logged at `ERROR`. One that failed or was left out runs again after 5 seconds, and the wait
+  doubles up to 1 minute. It is never longer than the job's interval.
 - Readiness does not depend on the jobs or on the partitions.
+
+### Making a month while posting
+
+- A new partition gets its parent's foreign keys. That takes `SHARE ROW EXCLUSIVE` on `accounts`, `journal_entries`,
+  `postings` and the journal's partitions: writers wait, readers do not.
+- `ledger.create_month_partitions` takes the three table locks first, in the order posting writes them
+  ([V5](src/main/resources/db/migration/V5__partition_creation_locks_in_posting_order.sql)). So it cannot deadlock
+  with a posting.
+- The job waits at most 100 ms for each lock, then gives way to posting and tries again later.
+- A month that is there takes no table lock.
+- Measured with 8 clients posting, on a laptop running PostgreSQL in a virtual machine: the transaction that makes one
+  month, with its lock wait and commit, took 105 ms at the median and 167 ms at most over 80 months. Writers wait for
+  no longer than that. The job makes one month in each calendar month.
+- With the order of V2 the same test had 181 deadlocks.
 
 ### Metrics
 
