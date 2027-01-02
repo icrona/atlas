@@ -8,11 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.grpc.server.autoconfigure.GrpcServerProperties;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.support.GenericApplicationContext;
 
@@ -28,6 +30,11 @@ class GracefulStopIntegrationTest {
             var ledger = LedgerUnderTest.serve(database, holdingEveryRead());
             var channel = LedgerUnderTest.channel(ledger);
             try {
+                // The time that calls in flight are given, as the running server has it.
+                assertThat(ledger.getBean(GrpcServerProperties.class)
+                                .getShutdown()
+                                .getGracePeriod())
+                        .isEqualTo(Duration.ofSeconds(25));
                 var port = LedgerUnderTest.opsPort(ledger);
                 var answer = LedgerServiceGrpc.newFutureStub(channel)
                         .withDeadlineAfter(60, TimeUnit.SECONDS)
