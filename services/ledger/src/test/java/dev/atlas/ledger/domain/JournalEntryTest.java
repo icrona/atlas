@@ -95,7 +95,7 @@ class JournalEntryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "  ", "a\0b", "a\ud800b"})
+    @ValueSource(strings = {"", "  ", "\0ab", "a\0b", "a\ud800b"})
     void refusesAKeyThatIsBlankOrCannotBeStored(String key) {
         assertThatThrownBy(() -> new IdempotencyKey(key)).isInstanceOf(InvalidEntryException.class);
     }
