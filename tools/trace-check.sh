@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# "make trace-check": acceptance test 5 of milestone 1, against the stack that "make up" started. It asks Tempo through
-# Grafana's data source proxy, so Tempo needs no published port.
+# "make trace-check": acceptance test 5 of milestone 1, against the stack that "make up" started. It also checks that
+# logs and metrics arrive. It asks Tempo, Loki and Prometheus through Grafana's data source proxy, so they need no
+# published port.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -9,7 +10,7 @@ compose() { tools/compose.sh --profile core --profile obs "$@"; }
 
 account=00000000-0000-7000-8000-000000000001
 route='/dev/v1/accounts/{accountId}/balance'
-# How long a request or a trace may take to show up.
+# How long a request, a trace, a log line or a metric may take to show up.
 limit=60
 
 work=$(mktemp -d)
@@ -26,7 +27,8 @@ address() {
   echo "http://$hostport"
 }
 api=$(address edge-api 8080)
-tempo=$(address grafana 3000)/api/datasources/proxy/uid/tempo
+proxy=$(address grafana 3000)/api/datasources/proxy/uid
+tempo=$proxy/tempo
 
 # call [curl options]: asks for the balance until it answers 200, and sets $trace_id to the X-Trace-Id of that answer.
 # A service that has just started may be slow once.
@@ -61,6 +63,18 @@ await_trace() {
     fail "Tempo had no trace $1 within $limit s"
   fi
   fail "trace $1 did not pass within $limit s: $(tail -1 "$work/why")"
+}
+
+# await_series <what is missing> <URL> [curl options]: waits until a Loki or Prometheus query has a result.
+await_series() {
+  local deadline=$((SECONDS + limit)) what=$1 url=$2
+  shift 2
+  until curl --silent --fail --noproxy '*' --max-time 10 --get "$url" "$@" >"$work/series" &&
+    python3 -I -c 'import json, sys
+sys.exit(0 if json.load(open(sys.argv[1]))["data"]["result"] else 1)' "$work/series" 2>/dev/null; do
+    ((SECONDS < deadline)) || fail "$what within $limit s"
+    sleep 2
+  done
 }
 
 cat >"$work/check.py" <<'PY'
@@ -136,5 +150,20 @@ status=$(curl --silent --noproxy '*' --max-time 10 --output /dev/null --write-ou
   "$tempo/api/traces/$caller") || true
 [[ $status == 404 ]] || fail "Tempo answered $status for the caller's trace id; expected no such trace"
 echo "PASS: Tempo has no trace under the caller's id"
+
+echo "Logs in Loki"
+# A successful request writes no log line, so the window is all that Loki keeps: 7 days. The lines of the start count.
+for service in edge-api ledger; do
+  await_series "Loki had no log line of $service" "$proxy/loki/loki/api/v1/query_range" \
+    --data-urlencode "query={service_name=\"$service\"}" \
+    --data-urlencode "start=$(($(date +%s) - 604800))" --data-urlencode "limit=1"
+  echo "PASS: Loki has log lines of $service"
+done
+
+echo "Metrics in Prometheus"
+# The Collector's remote write makes "job" from service.name and adds the unit and "_count" to the metric's name.
+await_series "Prometheus had no HTTP server duration of edge-api" "$proxy/prometheus/api/v1/query" \
+  --data-urlencode 'query=http_server_request_duration_seconds_count{job="edge-api"}'
+echo "PASS: Prometheus has the HTTP server duration of edge-api"
 
 echo "Trace checks passed."
