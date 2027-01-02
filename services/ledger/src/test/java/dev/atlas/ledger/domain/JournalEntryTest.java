@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -41,6 +42,19 @@ class JournalEntryTest {
         assertThatThrownBy(() -> Fixtures.entry(EntryKind.PAYIN, Optional.of(SHOP), postings))
                 .isInstanceOf(InvalidEntryException.class)
                 .hasMessageContaining(rule);
+    }
+
+    @Test
+    void anEntryHasAtMostAHundredPostings() {
+        var postings = new ArrayList<Posting>();
+        postings.add(debit(BANK, 99));
+        postings.addAll(Collections.nCopies(99, credit(SELLER, 1)));
+
+        assertThat(Fixtures.entry(EntryKind.PAYIN, Optional.of(SHOP), postings).postings())
+                .hasSize(100);
+        postings.set(0, debit(BANK, 100));
+        postings.add(credit(SELLER, 1));
+        refused(postings, "at most 100 postings");
     }
 
     @Test

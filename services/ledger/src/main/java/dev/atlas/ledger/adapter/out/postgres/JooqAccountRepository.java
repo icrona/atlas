@@ -1,7 +1,11 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.ACCOUNTS;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.sum;
+import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.values;
 
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
@@ -17,12 +21,17 @@ import dev.atlas.ledger.domain.Owner;
 import dev.atlas.ledger.domain.Side;
 import dev.atlas.ledger.domain.TrialBalance;
 import java.math.BigDecimal;
-import java.util.Arrays;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
+import org.jooq.ResultQuery;
+import org.jooq.Row2;
 
 /** Lives for one transaction: a unit of work makes it. */
 final class JooqAccountRepository implements AccountRepository {
@@ -43,9 +52,9 @@ final class JooqAccountRepository implements AccountRepository {
     }
 
     @Override
-    public List<Account> lock(List<AccountId> ids) {
+    public LockedAccounts lock(List<AccountId> ids) {
         // One statement: PostgreSQL sorts first and then locks, so the rows are locked in ascending id order.
-        return sql.select(
+        var locked = sql.select(
                         ACCOUNTS.ID,
                         ACCOUNTS.MARKETPLACE_ID,
                         ACCOUNTS.TYPE,
@@ -56,28 +65,50 @@ final class JooqAccountRepository implements AccountRepository {
                 .where(ACCOUNTS.ID.in(ids.stream().map(AccountId::value).toList()))
                 .orderBy(ACCOUNTS.ID)
                 .forUpdate()
-                .fetch(row -> new Account(
-                        new AccountId(row.value1()),
-                        AccountType.valueOf(row.value3()),
-                        Money.of(row.value4(), row.value5()),
-                        row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2())),
-                        Optional.ofNullable(row.value6()).map(EntryId::new)));
+                .asTable("locked");
+        // The clock is read outside the subquery, which locks. PostgreSQL does not merge a locking subquery into the
+        // query around it, so each row is read here after its lock is granted, and the last reading after all of them.
+        // In the select list of the locking query itself, the clock would be read before the wait when the holder left
+        // the row unchanged. Only when the holder changed it does the re-check evaluate that list again, after the
+        // wait. PostingLockTest pins this.
+        var rows = sql.select(locked.asterisk(), field("clock_timestamp()", OffsetDateTime.class))
+                .from(locked)
+                .fetch();
+        var accounts = rows.map(row -> new Account(
+                new AccountId(row.get(ACCOUNTS.ID.getName(), UUID.class)),
+                AccountType.valueOf(row.get(ACCOUNTS.TYPE.getName(), String.class)),
+                Money.of(
+                        row.get(ACCOUNTS.BALANCE_MINOR.getName(), Long.class),
+                        row.get(ACCOUNTS.CURRENCY.getName(), String.class)),
+                Optional.ofNullable(row.get(ACCOUNTS.MARKETPLACE_ID.getName(), UUID.class))
+                        .map(marketplace -> Owner.of(new MarketplaceId(marketplace)))
+                        .orElse(Owner.PLATFORM),
+                Optional.ofNullable(row.get(ACCOUNTS.LAST_ENTRY_ID.getName(), UUID.class))
+                        .map(EntryId::new)));
+        var lockedAt = rows.isEmpty()
+                ? Optional.<Instant>empty()
+                : Optional.of(rows.getLast()
+                        .get(rows.fieldsRow().size() - 1, OffsetDateTime.class)
+                        .toInstant());
+        return new LockedAccounts(accounts, lockedAt);
     }
 
-    @Override
-    public void updateBalances(List<Account> accounts, EntryId entryId) {
-        var updated = sql.batch(accounts.stream()
-                        .map(account -> sql.update(ACCOUNTS)
-                                .set(ACCOUNTS.BALANCE_MINOR, account.balance().amountMinor())
-                                .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
-                                .set(ACCOUNTS.LAST_ENTRY_ID, entryId.value())
-                                .where(ACCOUNTS.ID.eq(account.id().value())))
-                        .toList())
-                .execute();
-        // Anything else means a balance is not what the entry says. Thrown, so that nothing of the entry stays.
-        if (Arrays.stream(updated).anyMatch(count -> count != 1)) {
-            throw new IllegalStateException("A balance update did not change exactly one account");
-        }
+    /** The update of all the balances at once, returning the id of each account it changed. */
+    @SuppressWarnings("unchecked") // An array of a generic type, which values() takes.
+    static ResultQuery<Record1<UUID>> updateBalances(DSLContext sql, List<Account> accounts, EntryId entryId) {
+        var changes = values(accounts.stream()
+                        .map(account -> row(
+                                val(account.id().value(), ACCOUNTS.ID),
+                                val(account.balance().amountMinor(), ACCOUNTS.BALANCE_MINOR)))
+                        .toArray(Row2[]::new))
+                .as("change", "id", "balance_minor");
+        return sql.update(ACCOUNTS)
+                .set(ACCOUNTS.BALANCE_MINOR, changes.field("balance_minor", Long.class))
+                .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
+                .set(ACCOUNTS.LAST_ENTRY_ID, entryId.value())
+                .from(changes)
+                .where(ACCOUNTS.ID.eq(changes.field("id", UUID.class)))
+                .returningResult(ACCOUNTS.ID);
     }
 
     @Override

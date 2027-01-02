@@ -21,8 +21,8 @@ service LedgerService {
 
   // Posts one journal entry, the only way a balance changes. A repeat with the same key and body gets the first
   // answer again.
-  // An entry that does not balance, mixes currencies, has an amount that is not above zero or has fewer than two
-  // postings answers INVALID_ARGUMENT. The same key with another body answers ALREADY_EXISTS. A refused recording or
+  // An entry has two to 100 postings. One that does not balance, mixes currencies, has an amount that is not above
+  // zero, or has fewer than two or more than 100 postings answers INVALID_ARGUMENT. The same key with another body answers ALREADY_EXISTS. A refused recording or
   // correction answers FAILED_PRECONDITION and stores nothing. An unknown account answers NOT_FOUND. An account of
   // another marketplace answers PERMISSION_DENIED. A lock wait or statement timeout answers ABORTED.
   // Too little money is not an error: the answer is OK, with a refusal.

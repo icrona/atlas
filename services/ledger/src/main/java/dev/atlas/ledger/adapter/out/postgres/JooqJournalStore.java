@@ -2,6 +2,8 @@ package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.JOURNAL_ENTRIES;
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.POSTINGS;
+import static org.jooq.impl.DSL.row;
+import static org.jooq.impl.DSL.val;
 
 import dev.atlas.ledger.application.RecordedEntry;
 import dev.atlas.ledger.application.port.out.JournalStore;
@@ -24,7 +26,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.jooq.DSLContext;
-import org.jooq.Query;
+import org.jooq.Record1;
+import org.jooq.ResultQuery;
+import org.jooq.Row7;
 import org.jooq.impl.DSL;
 
 final class JooqJournalStore implements JournalStore {
@@ -35,14 +39,15 @@ final class JooqJournalStore implements JournalStore {
         this.sql = sql;
     }
 
-    @Override
-    public void insert(RecordedEntry entry, List<UUID> postingIds, RequestHash hash, Optional<String> traceparent) {
-        var marketplaceId = entry.marketplaceId().map(MarketplaceId::value).orElse(null);
-        sql.insertInto(JOURNAL_ENTRIES)
+    static ResultQuery<Record1<UUID>> insertEntry(
+            DSLContext sql, RecordedEntry entry, RequestHash hash, Optional<String> traceparent) {
+        return sql.insertInto(JOURNAL_ENTRIES)
                 .set(JOURNAL_ENTRIES.ID, entry.id().value())
                 .set(JOURNAL_ENTRIES.IDEMPOTENCY_KEY, entry.key().value())
                 .set(JOURNAL_ENTRIES.REQUEST_HASH, hash.bytes())
-                .set(JOURNAL_ENTRIES.MARKETPLACE_ID, marketplaceId)
+                .set(
+                        JOURNAL_ENTRIES.MARKETPLACE_ID,
+                        entry.marketplaceId().map(MarketplaceId::value).orElse(null))
                 .set(JOURNAL_ENTRIES.KIND, entry.kind().code())
                 .set(JOURNAL_ENTRIES.REFERENCE, orNull(entry.reference()))
                 .set(JOURNAL_ENTRIES.BANK_REFERENCE, orNull(entry.bankReference()))
@@ -57,22 +62,36 @@ final class JooqJournalStore implements JournalStore {
                         traceparent.map(value -> value.split("-")[1]).orElse(null))
                 .set(JOURNAL_ENTRIES.EFFECTIVE_AT, utc(entry.effectiveAt()))
                 .set(JOURNAL_ENTRIES.CREATED_AT, utc(entry.createdAt()))
-                .execute();
+                .returningResult(JOURNAL_ENTRIES.ID);
+    }
 
-        var inserts = new ArrayList<Query>();
+    /** All the postings of an entry in one insert. */
+    static ResultQuery<Record1<UUID>> insertPostings(DSLContext sql, RecordedEntry entry, List<UUID> postingIds) {
+        var marketplaceId = entry.marketplaceId().map(MarketplaceId::value).orElse(null);
+        var rows = new ArrayList<Row7<UUID, UUID, UUID, UUID, String, Long, String>>();
         for (int line = 0; line < entry.postings().size(); line++) {
             var posting = entry.postings().get(line);
-            inserts.add(sql.insertInto(POSTINGS)
-                    .set(POSTINGS.ENTRY_ID, entry.id().value())
-                    .set(POSTINGS.ID, postingIds.get(line))
+            rows.add(row(
+                    val(entry.id().value(), POSTINGS.ENTRY_ID),
+                    val(postingIds.get(line), POSTINGS.ID),
                     // Row-level security reads this column, and the database accepts a posting without it.
-                    .set(POSTINGS.MARKETPLACE_ID, marketplaceId)
-                    .set(POSTINGS.ACCOUNT_ID, posting.accountId().value())
-                    .set(POSTINGS.SIDE, posting.side().name())
-                    .set(POSTINGS.AMOUNT_MINOR, posting.amount().amountMinor())
-                    .set(POSTINGS.CURRENCY, posting.amount().currency().getCurrencyCode()));
+                    val(marketplaceId, POSTINGS.MARKETPLACE_ID),
+                    val(posting.accountId().value(), POSTINGS.ACCOUNT_ID),
+                    val(posting.side().name(), POSTINGS.SIDE),
+                    val(posting.amount().amountMinor(), POSTINGS.AMOUNT_MINOR),
+                    val(posting.amount().currency().getCurrencyCode(), POSTINGS.CURRENCY)));
         }
-        sql.batch(inserts).execute();
+        return sql.insertInto(
+                        POSTINGS,
+                        POSTINGS.ENTRY_ID,
+                        POSTINGS.ID,
+                        POSTINGS.MARKETPLACE_ID,
+                        POSTINGS.ACCOUNT_ID,
+                        POSTINGS.SIDE,
+                        POSTINGS.AMOUNT_MINOR,
+                        POSTINGS.CURRENCY)
+                .valuesOfRows(rows)
+                .returningResult(POSTINGS.ID);
     }
 
     @Override

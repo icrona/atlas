@@ -666,19 +666,23 @@ This happens in `ledger`, and it is the only way a balance changes.
    - a different hash fails with `IDEMPOTENCY_CONFLICT`.
 3. Lock the accounts the entry touches with `SELECT ... FOR UPDATE`, in ascending account id order. One fixed order
    means no deadlocks between them.
-4. If the entry touches `BANK_SAFEGUARDING`, insert or lock the reference's row in `bank_movements`, check the rule
-   below and write the new net. If the rule refuses, roll back.
+4. If the entry touches `BANK_SAFEGUARDING`, insert or lock the reference's row in `bank_movements` and check the rule
+   below against its net. If the rule refuses, roll back.
 5. Apply the postings and check each account's limit (I3). On a violation, undo the changes, record the refusal in
    `entry_answers` (key, request hash, reason), commit, and answer `INSUFFICIENT_FUNDS`. The net is checked first, so a
    refusal for lack of money is never stored for an entry the net would refuse.
-6. Update the balances, insert the entry and its postings, insert the `entry_answers` row, insert the outbox row
-   (`EntryPosted`), commit.
+6. Update the balances, insert the entry and its postings, write the new net, insert the `entry_answers` row, insert
+   the outbox row (`EntryPosted`), commit.
+
+The account rows are locked from step 3 to the commit, so the ledger keeps the round trips in that time few
+([measured](deep-dives/hot-accounts.md)). The savepoint and step 4 are one round trip. The writes of step 6 are one
+statement.
 
 **Ids and order.** A reader that pages `ListEntries` by account misses no entry: on one account, a later commit has a
 greater entry id. An unfiltered listing is best effort.
 
-- The entry id (UUID version 7) and `created_at` come from the database's `clock_timestamp()`, read once the locks are
-  held.
+- The entry id (UUID version 7) and `created_at` come from the database's `clock_timestamp()`, read by the statement
+  of step 3, after the last account lock is taken.
 - The clock can step back: a time sync, or a failover to a server with a slower clock. So the order does not rest on it.
 - Each account row keeps `last_entry_id`. The posting reads it under the row lock and writes it with the balance.
 - A new id is above the `last_entry_id` of every account the entry touches. If the id from the clock is not, the ledger
@@ -746,10 +750,12 @@ held until the transaction commits, and a commit waits for the write-ahead log t
 run one at a time. One divided by the commit time is an upper bound on their rate. The real ceiling is lower, because
 the lock is also held for the statements before the commit.
 
-- With a commit of 2 to 5 ms the bound is 200 to 500 entries per second on one account. This is an estimate, not a
-  measurement, for one server with no standby.
-- The target is 300 per second ([targets](01-scope.md#targets)), on one PostgreSQL server. Milestone 2 measures it
-  there. The plain design is close to its limit before anything else is counted. This too is an estimate.
+- With a commit of 2 to 5 ms the bound is 200 to 500 entries per second on one account. This was the estimate before
+  milestone 2, for one server with no standby.
+- The target is 300 per second ([targets](01-scope.md#targets)), on one PostgreSQL server.
+- Milestone 2 measured the plain design on a laptop, not on the reference hardware
+  ([deep dive](deep-dives/hot-accounts.md)). There the flush was not the cost: the row was held mostly for round trips
+  and application work. The target is not shown to be met or missed.
 
 **What replication costs.** In the reference topology a commit waits until one standby has it on disk (synchronous
 replication by quorum). Each commit then pays a network round trip and a second disk write, so the ceiling drops. The
@@ -778,7 +784,7 @@ Milestone 5 measures it and reports the figure.
   in the same transaction. Otherwise a posting that commits late is never counted.
 - `recon` is not affected, because it keeps its own table of bank postings.
 
-**How the choice will be made (milestone 2).**
+**How the choice was to be made (milestone 2).**
 
 - Run each candidate at 1, 8 and 32 concurrent clients on the reference hardware.
 - Record entries per second, 99th percentile latency and lock wait time.
@@ -786,9 +792,11 @@ Milestone 5 measures it and reports the figure.
 - Choose the simplest candidate that sustains twice the target with the 99th percentile under 150 ms. If the baseline
   does, keep the baseline.
 
-In milestone 5 the benchmark is run again with a synchronous standby, and both figures are reported. The deep dive
-records the numbers, and [ADR-0007](adr/0007-double-entry-ledger-with-stored-balances.md) is amended then. If the figure
-with a standby is far below the target, the choice in ADR-0007 is opened again.
+**What was chosen.** The baseline, with a shorter hold. Candidate 2 was not built. This differs from the rule above, for
+the reasons in the [amendment to ADR-0007](adr/0007-double-entry-ledger-with-stored-balances.md#amendment-milestone-2).
+
+In milestone 5 the benchmark is run on the reference topology, with a synchronous standby, and the choice is opened
+again.
 
 ## 4. State machines
 

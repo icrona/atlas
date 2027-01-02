@@ -1,6 +1,7 @@
 package dev.atlas.ledger.application;
 
 import dev.atlas.ledger.application.RequestRefusedException.Reason;
+import dev.atlas.ledger.application.port.out.EntryWriter.EntryWrite;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.TraceContext;
@@ -67,11 +68,14 @@ public final class PostEntryService implements PostEntry {
         // Before any lock and before the decision, so that a wrong pointer never becomes a stored refusal.
         entry.reversesEntryId().ifPresent(id -> checkReversed(session, entry, id));
 
-        var accounts = session.accounts().lock(entry.accountsInLockOrder());
+        var locked = session.accounts().lock(entry.accountsInLockOrder());
+        var accounts = locked.accounts();
         var bankNet = lockBankNet(session, entry, accounts);
 
-        // Read from the database after the locks are held, so one clock for every instance.
-        var now = session.now();
+        // Read from the database once the accounts are locked, so one clock for every instance. The statement that
+        // locks them reads it, which saves a round trip under the locks. With no account to lock there is nothing to
+        // save, and the decision below refuses the entry.
+        var now = locked.lockedAt().orElseGet(session::now);
         // On one account a later commit must have a later id, or a reader who pages by account misses it. The clock can
         // step back, so the id is also kept above the last entry of every locked account.
         var floor = accounts.stream()
@@ -165,12 +169,17 @@ public final class PostEntryService implements PostEntry {
                 .toList();
         var hash = RequestHash.of(posted.entry().entry());
 
-        session.accounts().updateBalances(posted.accounts(), entry.id());
-        session.journal().insert(entry, postingIds, hash, traceparent);
-        posted.bankMovement().ifPresent(session.bankMovements()::save);
-        session.answers().insert(posted.answer());
-        var event = posted.event();
-        session.outbox().add(event.eventId(), entry, event.aggregateVersion(), event.occurredAt(), traceparent);
+        // One call, not one for each table: the accounts are locked until the commit that follows.
+        session.entryWriter()
+                .write(new EntryWrite(
+                        posted.accounts(),
+                        entry,
+                        postingIds,
+                        hash,
+                        posted.bankMovement(),
+                        posted.answer(),
+                        posted.event(),
+                        traceparent));
         return new PostResult.Accepted(entry);
     }
 

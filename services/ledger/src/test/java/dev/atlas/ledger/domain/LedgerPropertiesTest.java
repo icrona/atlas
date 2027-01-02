@@ -345,6 +345,24 @@ class LedgerPropertiesTest {
         }
     }
 
+    // From two postings up to the most an entry may have: one debit, and the rest credits.
+    @Property
+    void anEntryOfAnyAllowedSizeIsAccepted(@ForAll("creditAmounts") List<Long> amounts) {
+        var postings = new ArrayList<Posting>();
+        postings.add(Fixtures.debit(
+                Fixtures.BANK, amounts.stream().mapToLong(Long::longValue).sum()));
+        amounts.forEach(amount -> postings.add(Fixtures.credit(Fixtures.SELLER, amount)));
+
+        assertThat(Fixtures.entry(EntryKind.PAYIN, Optional.of(Fixtures.SHOP), postings)
+                        .postings())
+                .isEqualTo(postings);
+    }
+
+    @Provide
+    Arbitrary<List<Long>> creditAmounts() {
+        return Arbitraries.longs().between(1, 1_000_000).list().ofMinSize(1).ofMaxSize(99);
+    }
+
     @Provide
     Arbitrary<List<Step>> steps() {
         return Combinators.combine(
