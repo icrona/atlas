@@ -5,18 +5,27 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** A named place in the ledger where value sits. Not a bank account. The balance is on the type's normal side. */
-public record Account(AccountId id, AccountType type, Money balance, Owner owner) {
+/**
+ * A named place in the ledger where value sits. Not a bank account. The balance is on the type's normal side. The last
+ * entry is the one with the greatest id that has a posting on the account.
+ */
+public record Account(AccountId id, AccountType type, Money balance, Owner owner, Optional<EntryId> lastEntryId) {
 
     public Account {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(balance, "balance");
         Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(lastEntryId, "lastEntryId");
         if (owner instanceof Owner.Platform && !type.mayBeOwnedByThePlatform()
                 || owner instanceof Owner.Marketplace && !type.mayBeOwnedByAMarketplace()) {
             throw new IllegalArgumentException("An account of type " + type + " cannot have this owner");
         }
+    }
+
+    /** An account with no entry yet. */
+    public Account(AccountId id, AccountType type, Money balance, Owner owner) {
+        this(id, type, balance, owner, Optional.empty());
     }
 
     /** For reads that do not need the owner. Such an account cannot be posted to. */
@@ -47,7 +56,7 @@ public record Account(AccountId id, AccountType type, Money balance, Owner owner
         if (!newBalance.currency().equals(balance.currency())) {
             throw new IllegalArgumentException("The currency of an account never changes");
         }
-        return new Account(id, type, newBalance, owner);
+        return new Account(id, type, newBalance, owner, lastEntryId);
     }
 
     /** I3: an account that may not go below zero is below zero. */

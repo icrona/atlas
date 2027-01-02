@@ -9,6 +9,7 @@ import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
+import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
@@ -45,7 +46,12 @@ final class JooqAccountRepository implements AccountRepository {
     public List<Account> lock(List<AccountId> ids) {
         // One statement: PostgreSQL sorts first and then locks, so the rows are locked in ascending id order.
         return sql.select(
-                        ACCOUNTS.ID, ACCOUNTS.MARKETPLACE_ID, ACCOUNTS.TYPE, ACCOUNTS.BALANCE_MINOR, ACCOUNTS.CURRENCY)
+                        ACCOUNTS.ID,
+                        ACCOUNTS.MARKETPLACE_ID,
+                        ACCOUNTS.TYPE,
+                        ACCOUNTS.BALANCE_MINOR,
+                        ACCOUNTS.CURRENCY,
+                        ACCOUNTS.LAST_ENTRY_ID)
                 .from(ACCOUNTS)
                 .where(ACCOUNTS.ID.in(ids.stream().map(AccountId::value).toList()))
                 .orderBy(ACCOUNTS.ID)
@@ -54,15 +60,17 @@ final class JooqAccountRepository implements AccountRepository {
                         new AccountId(row.value1()),
                         AccountType.valueOf(row.value3()),
                         Money.of(row.value4(), row.value5()),
-                        row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2()))));
+                        row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2())),
+                        Optional.ofNullable(row.value6()).map(EntryId::new)));
     }
 
     @Override
-    public void updateBalances(List<Account> accounts) {
+    public void updateBalances(List<Account> accounts, EntryId entryId) {
         var updated = sql.batch(accounts.stream()
                         .map(account -> sql.update(ACCOUNTS)
                                 .set(ACCOUNTS.BALANCE_MINOR, account.balance().amountMinor())
                                 .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
+                                .set(ACCOUNTS.LAST_ENTRY_ID, entryId.value())
                                 .where(ACCOUNTS.ID.eq(account.id().value())))
                         .toList())
                 .execute();

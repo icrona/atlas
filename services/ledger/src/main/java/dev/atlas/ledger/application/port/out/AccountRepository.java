@@ -3,6 +3,7 @@ package dev.atlas.ledger.application.port.out;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
+import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.TrialBalance;
 import java.util.Currency;
@@ -20,8 +21,8 @@ public interface AccountRepository {
      */
     List<Account> lock(List<AccountId> ids);
 
-    /** Writes the new balance of each account and raises its version. */
-    void updateBalances(List<Account> accounts);
+    /** Writes the new balance of each account, raises its version and makes the entry its last one. */
+    void updateBalances(List<Account> accounts, EntryId entryId);
 
     /** The balances of one currency added up by normal side, as of one moment. */
     TrialBalance trialBalance(Currency currency);

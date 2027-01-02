@@ -6,8 +6,8 @@ import java.time.Instant;
 public interface LedgerSession {
 
     /**
-     * The database's clock at this moment, to the microsecond. Read after the locks of a posting are held, it puts the
-     * entries of one account in the order of their ids.
+     * The database's clock at this moment, to the microsecond. It can step back, so the order of the ids of one
+     * account's entries does not rest on it alone.
      */
     Instant now();
 

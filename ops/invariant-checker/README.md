@@ -55,6 +55,7 @@ Outside Compose, set `INVARIANT_CHECKER_DB_URL` and run `go run ./cmd/invariant-
 | `entry-answer` | structure | An entry has not exactly one answer with its key and hash, or an answer has no entry |
 | `entry-outbox` | structure | An entry has not exactly one outbox row, or a payload cannot be read |
 | `partition-month` | structure | An entry id is in a partition of another month |
+| `account-last-entry` | structure | An account's `last_entry_id` is not the greatest entry id of its postings, or is set when it has none |
 
 ### `journal-history`
 

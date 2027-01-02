@@ -333,6 +333,11 @@ final class PostingHarness implements AutoCloseable {
                         + " WHERE p.marketplace_id IS DISTINCT FROM e.marketplace_id"))
                 .as("postings without their entry's marketplace")
                 .isZero();
+        assertThat(count("SELECT count(*) FROM ledger.accounts a WHERE a.last_entry_id IS DISTINCT FROM"
+                        + " (SELECT p.entry_id FROM ledger.postings p WHERE p.account_id = a.id"
+                        + " ORDER BY p.entry_id DESC LIMIT 1)"))
+                .as("accounts whose last entry is not that of their postings")
+                .isZero();
         var entries = count("SELECT count(*) FROM ledger.journal_entries");
         assertThat(count("SELECT count(*) FROM ledger.entry_answers WHERE entry_id IS NOT NULL"))
                 .as("one answer for each entry")

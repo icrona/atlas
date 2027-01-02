@@ -45,6 +45,7 @@ var checks = []check{
 	{"entry-answer", "structure", "every entry has exactly one stored answer, with its key and hash", query(entryAnswer)},
 	{"entry-outbox", "structure", "every entry has exactly one outbox row", entryOutbox},
 	{"partition-month", "structure", "every entry id lies in the month of its partition", query(partitionMonth)},
+	{"account-last-entry", "structure", "every account's last entry is the greatest of its postings", query(accountLastEntry)},
 }
 
 // Names lists the checks that --check accepts.
@@ -191,3 +192,14 @@ WHERE right(c.relname, 9) <> to_char(
     to_timestamp(('x' || left(replace(t.entry_id::text, '-', ''), 12))::bit(48)::bigint / 1000.0)
     AT TIME ZONE 'UTC', '"_y"YYYY"m"MM')
 ORDER BY t.entry_id`
+
+// The ledger keeps the id of a new entry above this one, so a wrong value lets a reader who pages by account miss an
+// entry.
+const accountLastEntry = `
+SELECT a.id AS account_id, a.last_entry_id AS stored_entry_id, p.entry_id AS postings_entry_id
+FROM ledger.accounts a
+LEFT JOIN LATERAL (
+    SELECT entry_id FROM ledger.postings WHERE account_id = a.id ORDER BY entry_id DESC LIMIT 1
+) p ON TRUE
+WHERE a.last_entry_id IS DISTINCT FROM p.entry_id
+ORDER BY a.id`
