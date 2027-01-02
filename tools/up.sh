@@ -41,6 +41,7 @@ fail() {
   echo >&2
   echo "make up failed: $1" >&2
   echo "The table and the logs above say which container. 'make down' removes what was started." >&2
+  echo "New databases and roles are created only on a fresh volume: after an upgrade, run 'make down' first." >&2
   exit 1
 }
 
@@ -73,6 +74,7 @@ fi
 api=$(compose port edge-api 8080)
 edge_ops=$(compose port edge-api 8082)
 ledger_ops=$(compose port ledger 8081)
+payments_ops=$(compose port payments 8081)
 postgres=$(compose port postgres 5432)
 
 cat <<END
@@ -87,6 +89,7 @@ cat <<END
   edge-api API          http://$api
   edge-api operations   http://$edge_ops/readyz
   ledger operations     http://$ledger_ops/readyz
+  payments operations   http://$payments_ops/readyz
   PostgreSQL            $postgres  (development passwords: infra/compose/dev.env)
 END
 if [[ -n $ATLAS_OTLP_ENDPOINT ]]; then
