@@ -355,6 +355,24 @@ services:
     volumes:
       - invariantstate:/state
 
+  # "make load" and "make bench". It posts entries to the ledger as payments would, with the development key, prints
+  # its report and exits.
+  loadgen:
+    <<: *hardening
+    profiles: [tools]
+    image: atlas/loadgen
+    build:
+      context: ../..
+      dockerfile: ops/loadgen/Dockerfile
+    restart: "no"
+    mem_limit: 128m
+    environment:
+      LOADGEN_LEDGER_ADDR: ledger:9090
+      PAYMENTS_DEV_TOKEN_PRIVATE_KEY: ${PAYMENTS_DEV_TOKEN_PRIVATE_KEY:?}
+      # For the lock waits only, in a read-only session. It takes a role that sees the sessions of others.
+      LOADGEN_DB_URL: postgres://postgres@postgres:5432/ledger?sslmode=disable
+      LOADGEN_DB_PASSWORD: ${POSTGRES_PASSWORD:?}
+
 networks:
   default:
     name: atlas

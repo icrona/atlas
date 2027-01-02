@@ -8,6 +8,7 @@ root=$(git rev-parse --show-toplevel)
 . "$root/versions.env"
 checker=$root/ops/invariant-checker
 module=$root/services/edge-api
+loadgen=$root/ops/loadgen
 
 # Format and vet, then fetch the modules: the linter runs with no network.
 prepare() {
@@ -24,6 +25,7 @@ prepare() {
 }
 
 prepare "$checker"
+prepare "$loadgen"
 prepare "$module"
 
 modcache=$(go env GOMODCACHE)
@@ -40,6 +42,7 @@ golangci() {
 
 echo "golangci-lint"
 golangci "$checker"
+golangci "$loadgen"
 golangci "$module"
 
 # The proof that the boundary rule fails: a copy of the module with a wrong import in each layer must not pass.
