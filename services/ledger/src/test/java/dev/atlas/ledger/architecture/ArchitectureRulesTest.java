@@ -29,6 +29,14 @@ class ArchitectureRulesTest {
                 "SomeOutboundAdapter");
     }
 
+    @Test
+    void aClassThatIsNoNamedUseCaseAndTakesThePlatformUnitOfWorkFailsTheRule() {
+        assertFails(
+                ArchitectureRules.platformUnitOfWorkOnlyInNamedUseCases(WRONG),
+                "WrongPlatformUser",
+                "PlatformUnitOfWork");
+    }
+
     private static void assertFails(ArchRule rule, String wrongClass, String imported) {
         var classes = new ClassFileImporter().importPackages(WRONG);
 

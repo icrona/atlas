@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package atlas.ledger.events.v1;
+
+import "atlas/ledger/v1/ledger.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/icrona/atlas/contracts/gen/go/atlas/ledger/events/v1;ledgereventsv1";
+option java_multiple_files = true;
+option java_outer_classname = "EntryPostedProto";
+option java_package = "dev.atlas.contracts.ledger.events.v1";
+
+// A journal entry was written. It is stored in the ledger's outbox as these bytes, in the posting's transaction.
+message EntryPosted {
+  // A UUID, the key of the event.
+  string event_id = 1;
+  atlas.ledger.v1.Entry entry = 2;
+  // Always 1: an entry never changes.
+  int64 aggregate_version = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}

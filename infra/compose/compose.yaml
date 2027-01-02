@@ -51,6 +51,8 @@ services:
       # Read by the script that creates the ledger's database and roles, on the first start of an empty volume.
       LEDGER_DB_MIGRATOR_PASSWORD: ${LEDGER_DB_MIGRATOR_PASSWORD:?}
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+      LEDGER_DB_TENANT_PASSWORD: ${LEDGER_DB_TENANT_PASSWORD:?}
+      LEDGER_DB_CHECKER_PASSWORD: ${LEDGER_DB_CHECKER_PASSWORD:?}
     volumes:
       - pgdata:/var/lib/postgresql
       - ../../services/ledger/db/init-roles.sh:/docker-entrypoint-initdb.d/10-ledger-roles.sh:ro
@@ -96,6 +98,8 @@ services:
       LEDGER_DB_URL: *ledger-db-url
       LEDGER_DB_USER: ledger_platform
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+      LEDGER_DB_TENANT_USER: ledger_tenant
+      LEDGER_DB_TENANT_PASSWORD: ${LEDGER_DB_TENANT_PASSWORD:?}
       <<: *telemetry
       OTEL_SERVICE_NAME: ledger
     tmpfs:
