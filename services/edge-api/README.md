@@ -20,6 +20,7 @@ from [`ledger`](../ledger/README.md) over gRPC.
 | A defect | 500 | `INTERNAL` |
 | `ledger` cannot be reached | 503, with `Retry-After` | `UNAVAILABLE` |
 | `ledger` did not answer in time | 504 | `DEADLINE_EXCEEDED` |
+| The caller hung up first | 499, for the metrics only | None |
 
 ## Layout
 
