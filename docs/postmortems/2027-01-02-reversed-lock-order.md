@@ -133,7 +133,8 @@ Reports: defect [few](data/2027-01-02-reversed-lock-order/load-defect-few-seller
 | The other five | Pass |
 
 So the defect would not pass the `java` job of the pull-request workflow. That is inferred from the local run: the
-branch is pushed for reference, but it has no pull request, so the workflow never ran on it. The class took about 15 minutes with the defect and 92 seconds without it.
+branch is pushed for reference, but it has no pull request, so the workflow never ran on it. The class took about
+15 minutes with the defect and 92 seconds without it.
 
 The assertion matters. The posters in the tests retry, so without it three of the five would have passed.
 
