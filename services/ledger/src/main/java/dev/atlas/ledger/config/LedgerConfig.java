@@ -53,7 +53,7 @@ import org.springframework.grpc.server.GlobalServerInterceptor;
 class LedgerConfig {
 
     /** The lowest schema version this build can run against. Raise it with a migration the code depends on. */
-    private static final int LOWEST_SCHEMA_VERSION = 8;
+    static final int LOWEST_SCHEMA_VERSION = 9;
 
     /** How long a call waits for a connection before it is turned away (architecture, section 7.3). */
     private static final int DEFAULT_CONNECTION_WAIT_MS = 250;

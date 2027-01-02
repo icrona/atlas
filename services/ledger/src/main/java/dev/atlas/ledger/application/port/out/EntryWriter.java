@@ -18,7 +18,8 @@ public interface EntryWriter {
 
     /**
      * Writes the new balances, the entry with its postings, the new net of the bank reference, the key's answer, the
-     * event and, for a reversal, that the entry it points at is reversed. Fails, so that nothing stays, unless each balance and the net were updated exactly once.
+     * event and, for a reversal, that the entry it points at is reversed. Fails, so that nothing stays, unless each
+     * balance and the net were updated exactly once.
      */
     void write(EntryWrite write);
 
