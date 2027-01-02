@@ -92,19 +92,8 @@ func connect(t *testing.T) (*scripted, *Ledger, *time.Time) {
 	return fake, ledger, &clock
 }
 
-// earn makes enough good calls for the budget to allow one retry.
-func earn(t *testing.T, ledger *Ledger) {
-	t.Helper()
-	for range 9 {
-		if err := balance(ledger); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func TestACallAnsweredUnavailableIsTriedOnceMore(t *testing.T) {
 	fake, ledger, _ := connect(t)
-	earn(t, ledger)
 	fake.script(codes.Unavailable, codes.OK)
 
 	if err := balance(ledger); err != nil {
@@ -118,11 +107,6 @@ func TestACallAnsweredUnavailableIsTriedOnceMore(t *testing.T) {
 
 func TestThereIsNoSecondRetry(t *testing.T) {
 	fake, ledger, _ := connect(t)
-	for range 100 {
-		if err := balance(ledger); err != nil {
-			t.Fatal(err)
-		}
-	}
 	fake.script(codes.Unavailable)
 
 	if err := balance(ledger); !errors.Is(err, app.ErrUnavailable) {
@@ -136,7 +120,6 @@ func TestThereIsNoSecondRetry(t *testing.T) {
 
 func TestNoOtherAnswerIsRetried(t *testing.T) {
 	fake, ledger, _ := connect(t)
-	earn(t, ledger)
 	for _, code := range []codes.Code{
 		codes.ResourceExhausted, codes.Aborted, codes.Internal, codes.DeadlineExceeded, codes.NotFound,
 		codes.InvalidArgument, codes.Unauthenticated, codes.PermissionDenied, codes.Unknown,
@@ -153,36 +136,48 @@ func TestNoOtherAnswerIsRetried(t *testing.T) {
 	}
 }
 
-func TestRetriesStayUnderATenthOfTheCalls(t *testing.T) {
-	fake, ledger, _ := connect(t)
+// retriesOf makes calls that are all answered "unavailable" and counts the retries among them.
+func retriesOf(fake *scripted, ledger *Ledger, calls int) int {
 	fake.script(codes.Unavailable)
-
-	const calls = 100
 	for range calls {
 		_ = balance(ledger)
 	}
+	return len(fake.seen()) - calls
+}
 
-	attempts := len(fake.seen())
-	retries := attempts - calls
-	if retries == 0 || retries*10 > attempts {
-		t.Errorf("%d retries in %d attempts", retries, attempts)
+func TestAQuietClientMayRetryThreeCalls(t *testing.T) {
+	fake, ledger, _ := connect(t)
+
+	if got := retriesOf(fake, ledger, 10); got != 3 {
+		t.Errorf("%d retries", got)
+	}
+}
+
+func TestABusyClientMayRetryATenthOfItsCalls(t *testing.T) {
+	fake, ledger, _ := connect(t)
+
+	if got := retriesOf(fake, ledger, 100); got != 10 {
+		t.Errorf("%d retries", got)
 	}
 }
 
 func TestTheBudgetLooksAtTheLastTenSeconds(t *testing.T) {
 	fake, ledger, clock := connect(t)
-	earn(t, ledger)
-	*clock = clock.Add(budgetWindow)
-	fake.script(codes.Unavailable, codes.OK)
+	retriesOf(fake, ledger, 3)
+	*clock = clock.Add(budgetWindow - time.Second)
+	if got := retriesOf(fake, ledger, 1); got != 0 {
+		t.Fatalf("%d retries while the budget is used up", got)
+	}
 
-	if err := balance(ledger); !errors.Is(err, app.ErrUnavailable) {
-		t.Fatalf("the old calls still counted: %v", err)
+	*clock = clock.Add(time.Second)
+
+	if got := retriesOf(fake, ledger, 1); got != 1 {
+		t.Errorf("%d retries after the window passed", got)
 	}
 }
 
 func TestEveryAttemptHasATokenOfItsOwnAndTheSameDeadline(t *testing.T) {
 	fake, ledger, clock := connect(t)
-	earn(t, ledger)
 	// A second later at each signature, so that a token that is sent again shows.
 	ledger.now = func() time.Time { *clock = clock.Add(time.Second); return *clock }
 	fake.script(codes.Unavailable, codes.OK)

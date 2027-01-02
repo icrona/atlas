@@ -8,8 +8,8 @@ from [`ledger`](../ledger/README.md) over gRPC.
 - The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
 - The call to `ledger` has a deadline of 3 seconds.
 - A call that `ledger` answers "unavailable" is tried once more, after a random wait below 100 ms, within the same
-  deadline. No other answer is retried. At most a tenth of the calls in any 10 seconds are retries, so an instance with
-  fewer than nine calls in the window does not retry
+  deadline. No other answer is retried. In any 10 seconds at most 10 percent of the calls, or 3 calls, whichever is
+  greater, are retried
   ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
 - The ledger's name is looked up every 2 seconds, so a ledger that is back after a long outage is found within a few
   seconds.
@@ -35,7 +35,8 @@ development routes require.
 - The standard library signs it. `edge-api` never reads a token, so a JWT library would add little.
 - The private key comes from the environment in this milestone. In production it would come from Secrets Manager. That
   is not built.
-- The key in [`infra/compose/dev.env`](../../infra/compose/dev.env) is a public development value.
+- The key in [`infra/compose/dev.env`](../../infra/compose/dev.env) is a public development value. With it, the start
+  fails in any profile but `local` and `ci`.
 
 ## Layout
 

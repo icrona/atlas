@@ -10,9 +10,11 @@ import (
 
 // The retry of calls between services (architecture, section 7.3).
 const (
-	// budgetWindow and budgetShare: at most a tenth of the calls in any 10 seconds may be retries.
+	// In any 10 seconds a client may retry at most 10 percent of its calls or 3 calls, whichever is greater. The floor
+	// is for a quiet client, which would otherwise never retry.
 	budgetWindow = 10 * time.Second
 	budgetShare  = 10
+	budgetFloor  = 3
 	// maxJitter bounds the random wait before the retry, so that callers that failed together do not return together.
 	maxJitter = 100 * time.Millisecond
 )
@@ -22,7 +24,7 @@ type budget struct {
 	now func() time.Time
 
 	mu      sync.Mutex
-	calls   []time.Time // every attempt, retries included
+	calls   []time.Time // first attempts
 	retries []time.Time
 }
 
@@ -35,16 +37,15 @@ func (b *budget) called() {
 	b.calls = append(b.calls, now)
 }
 
-// retry records a retry and says true, unless it would make more than a tenth of the calls retries.
+// retry records a retry and says true, unless the budget of the window is used up.
 func (b *budget) retry() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
 	b.forget(now)
-	if (len(b.retries)+1)*budgetShare > len(b.calls)+1 {
+	if len(b.retries) >= max(budgetFloor, len(b.calls)/budgetShare) {
 		return false
 	}
-	b.calls = append(b.calls, now)
 	b.retries = append(b.retries, now)
 	return true
 }
