@@ -1,0 +1,290 @@
+package dev.atlas.ledger.integration;
+
+import static dev.atlas.ledger.integration.PostingHarness.BANK;
+import static dev.atlas.ledger.integration.PostingHarness.SUSPENSE;
+import static dev.atlas.ledger.integration.PostingHarness.assertFails;
+import static dev.atlas.ledger.integration.PostingHarness.credit;
+import static dev.atlas.ledger.integration.PostingHarness.debit;
+import static dev.atlas.ledger.integration.PostingHarness.failureOf;
+import static dev.atlas.ledger.integration.PostingHarness.opening;
+import static dev.atlas.ledger.integration.PostingHarness.payin;
+import static dev.atlas.ledger.integration.PostingHarness.reference;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.atlas.contracts.ledger.v1.Entry;
+import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
+import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
+import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.ListEntries;
+import dev.atlas.ledger.application.RecordedEntry;
+import dev.atlas.ledger.application.RequestRefusedException;
+import dev.atlas.ledger.domain.AccountId;
+import dev.atlas.ledger.domain.Caller;
+import dev.atlas.ledger.domain.MarketplaceId;
+import io.grpc.Status;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** OpenAccount, the reads, and what the database's failures become on the wire. */
+class LedgerCallsTest {
+
+    private static PostingHarness harness;
+
+    private final UUID shop = UUID.randomUUID();
+
+    @BeforeAll
+    static void start() throws SQLException {
+        harness = PostingHarness.start();
+        // A posting with one of these references meets a slow statement, or loses its connection, inside the
+        // transaction. The function runs as the platform role, which may end its own session.
+        try (var connection = harness.connect(LedgerUnderTest.MIGRATOR, LedgerUnderTest.MIGRATOR_PASSWORD);
+                var statement = connection.createStatement()) {
+            statement.execute("CREATE FUNCTION ledger.test_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+                    + " IF NEW.reference = 'slow' THEN PERFORM pg_sleep(8); END IF;"
+                    + " IF NEW.reference = 'lost' THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF;"
+                    + " RETURN NEW; END $$");
+            statement.execute("CREATE TRIGGER test_fault BEFORE INSERT ON ledger.journal_entries"
+                    + " FOR EACH ROW EXECUTE FUNCTION ledger.test_fault()");
+        }
+    }
+
+    @AfterAll
+    static void stop() {
+        if (harness != null) {
+            harness.close();
+        }
+    }
+
+    @AfterEach
+    void theBooksStayRight() {
+        harness.assertBooksAreRight();
+    }
+
+    @Test
+    void openAccountGivesTheSameAccountForTheSameKeyAndBody() {
+        var request = opening("seller:" + UUID.randomUUID() + ":SELLER_PENDING", shop, "SELLER_PENDING");
+
+        var first = harness.stub().openAccount(request);
+        var repeat = harness.stub().openAccount(request);
+
+        assertThat(repeat).isEqualTo(first);
+        assertThat(UUID.fromString(first.getAccountId()).version()).isEqualTo(7);
+        assertThat(harness.count(
+                        "SELECT count(*) FROM ledger.accounts WHERE idempotency_key = ? AND type = 'SELLER_PENDING'"
+                                + " AND marketplace_id = ? AND normal_side = 'CREDIT' AND NOT allow_negative"
+                                + " AND balance_minor = 0 AND version = 0 AND owner_ref = 'owner-1'",
+                        request.getIdempotencyKey(),
+                        shop))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void openAccountRefusesAnotherBodyUnderTheSameKey() {
+        var request = opening("account:" + UUID.randomUUID(), shop, "SELLER_PENDING");
+        harness.stub().openAccount(request);
+
+        for (var other : List.of(
+                request.toBuilder().setType("SELLER_AVAILABLE").build(),
+                request.toBuilder().setOwnerRef("someone-else").build(),
+                request.toBuilder()
+                        .setMarketplaceId(UUID.randomUUID().toString())
+                        .build())) {
+            assertFails(() -> harness.stub().openAccount(other), Status.Code.ALREADY_EXISTS, "IDEMPOTENCY_CONFLICT");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "BANK_SAFEGUARDING, true, SGD, k",
+        "SELLER_PENDING, false, SGD, k",
+        "NO_SUCH_TYPE, true, SGD, k",
+        "SELLER_PENDING, true, IDR, k",
+        "SELLER_PENDING, true, XXXX, k",
+        "SELLER_PENDING, true, SGD, ''"
+    })
+    void openAccountRefusesWhatIsNotAnAccount(String type, boolean ofShop, String currency, String key) {
+        var request =
+                opening(key.isEmpty() ? "" : "account:" + UUID.randomUUID(), ofShop ? shop : null, type).toBuilder()
+                        .setCurrency(currency)
+                        .build();
+
+        assertFails(() -> harness.stub().openAccount(request), Status.Code.INVALID_ARGUMENT, "VALIDATION_FAILED");
+    }
+
+    @Test
+    void concurrentOpensWithOneKeyMakeOneAccount() throws Exception {
+        var request = opening("account:" + UUID.randomUUID(), shop, "MARKETPLACE_FEES");
+        var ids = new ArrayList<String>();
+
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            var calls = new ArrayList<Future<String>>();
+            for (int i = 0; i < 16; i++) {
+                calls.add(executor.submit(
+                        () -> harness.stub().openAccount(request).getAccountId()));
+            }
+            for (var call : calls) {
+                ids.add(call.get());
+            }
+        }
+
+        assertThat(ids).hasSize(16).containsOnly(ids.get(0));
+        assertThat(harness.count(
+                        "SELECT count(*) FROM ledger.accounts WHERE idempotency_key = ?", request.getIdempotencyKey()))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void listEntriesPagesByIdAndFiltersByAccount() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var other = harness.open(shop, "SELLER_PENDING");
+        var posted = new ArrayList<Entry>();
+        for (int i = 0; i < 5; i++) {
+            posted.add(harness.entry(payin(shop, seller, 1, reference())));
+            harness.entry(payin(shop, other, 1, reference()));
+        }
+
+        var pages = new ArrayList<Entry>();
+        var cursor = "";
+        var sizes = new ArrayList<Integer>();
+        do {
+            var page = harness.stub()
+                    .listEntries(ListEntriesRequest.newBuilder()
+                            .setAccountId(seller)
+                            .setLimit(2)
+                            .setCursor(cursor)
+                            .build());
+            sizes.add(page.getEntriesCount());
+            pages.addAll(page.getEntriesList());
+            cursor = page.getNextCursor();
+        } while (!cursor.isEmpty());
+
+        assertThat(sizes).containsExactly(2, 2, 1);
+        assertThat(pages)
+                .containsExactlyInAnyOrderElementsOf(posted)
+                .extracting(Entry::getId)
+                .isSorted();
+
+        var all = harness.stub().listEntries(ListEntriesRequest.getDefaultInstance());
+        assertThat(all.getEntriesList())
+                .containsAll(posted)
+                .extracting(Entry::getId)
+                .isSorted();
+        var none = harness.stub()
+                .listEntries(ListEntriesRequest.newBuilder()
+                        .setAccountId(UUID.randomUUID().toString())
+                        .build());
+        assertThat(none.getEntriesList()).isEmpty();
+        assertThat(none.getNextCursor()).isEmpty();
+    }
+
+    @Test
+    void listEntriesRefusesAMalformedQuery() {
+        for (var query : List.of(
+                ListEntriesRequest.newBuilder().setLimit(-1).build(),
+                ListEntriesRequest.newBuilder().setCursor("abc").build(),
+                ListEntriesRequest.newBuilder().setAccountId("abc").build())) {
+            assertFails(() -> harness.stub().listEntries(query), Status.Code.INVALID_ARGUMENT, "VALIDATION_FAILED");
+        }
+    }
+
+    // No token yet, so the gRPC calls all have platform scope: the marketplace caller is tried on the use case.
+    @Test
+    void aCallerOfOneMarketplaceSeesItsOwnEntriesOnlyAndNoTrialBalance() {
+        var theirShop = UUID.randomUUID();
+        var mine = harness.open(shop, "SELLER_PENDING");
+        var theirs = harness.open(theirShop, "SELLER_PENDING");
+        var myEntry = harness.entry(payin(shop, mine, 1, reference()));
+        harness.entry(payin(theirShop, theirs, 1, reference()));
+        var caller = Caller.marketplace("edge-api", new MarketplaceId(shop));
+        var list = harness.ledger.getBean(ListEntries.class);
+
+        var all = list.list(caller, Optional.empty(), 0, Optional.empty());
+        var onTheBank = list.list(caller, Optional.of(AccountId.parse(BANK)), 0, Optional.empty());
+        var onTheirs = list.list(caller, Optional.of(AccountId.parse(theirs)), 0, Optional.empty());
+
+        assertThat(all.entries()).extracting(e -> e.id().toString()).containsExactly(myEntry.getId());
+        assertThat(onTheBank.entries())
+                .extracting(RecordedEntry::marketplaceId)
+                .containsExactly(Optional.of(new MarketplaceId(shop)));
+        assertThat(onTheirs.entries()).isEmpty();
+        var trial = harness.ledger.getBean(GetTrialBalance.class);
+        assertThatThrownBy(() -> trial.trialBalance(caller))
+                .isInstanceOfSatisfying(
+                        RequestRefusedException.class,
+                        e -> assertThat(e.reason()).isEqualTo(RequestRefusedException.Reason.FORBIDDEN));
+    }
+
+    @Test
+    void theTrialBalanceAddsUpEachSideAndDiffersByNothing() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var before = harness.stub().trialBalance(TrialBalanceRequest.getDefaultInstance());
+
+        harness.entry(payin(shop, seller, 700, reference()));
+
+        var after = harness.stub().trialBalance(TrialBalanceRequest.getDefaultInstance());
+        assertThat(after.getTotalDebits().getAmountMinor())
+                .isEqualTo(before.getTotalDebits().getAmountMinor() + 700);
+        assertThat(after.getTotalCredits()).isEqualTo(after.getTotalDebits());
+        assertThat(after.getDifference().getAmountMinor()).isZero();
+        assertThat(after.getDifference().getCurrency()).isEqualTo("SGD");
+    }
+
+    @Test
+    void aLockWaitThatTimesOutIsAbortedAndCanBeSentAgain() throws SQLException {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var onSuspense = PostingHarness.request("suspense-assign", shop, debit(SUSPENSE, 1), credit(seller, 1))
+                .build();
+        var before = harness.written();
+
+        try (var connection = harness.connect(LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD);
+                var statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("SELECT * FROM ledger.accounts WHERE id = '" + SUSPENSE + "' FOR UPDATE");
+
+            assertFails(() -> harness.post(onSuspense), Status.Code.ABORTED, "RESOURCE_BUSY");
+
+            connection.rollback();
+        }
+        assertThat(harness.written()).isEqualTo(before);
+        harness.entry(onSuspense);
+    }
+
+    @Test
+    void aStatementTimeoutIsAbortedAndWritesNothing() {
+        var slow = payin(shop, harness.open(shop, "SELLER_PENDING"), 1, reference()).toBuilder()
+                .setReference("slow")
+                .build();
+        var before = harness.written();
+
+        assertFails(() -> harness.post(slow), Status.Code.ABORTED, "RESOURCE_BUSY");
+
+        assertThat(harness.written()).isEqualTo(before);
+    }
+
+    @Test
+    void aLostConnectionIsUnavailableAndTheLedgerGoesOn() {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var lost = payin(shop, seller, 1, reference()).toBuilder()
+                .setReference("lost")
+                .build();
+        var before = harness.written();
+
+        var failure = failureOf(() -> harness.post(lost));
+
+        assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+        assertThat(harness.written()).isEqualTo(before);
+        harness.entry(payin(shop, seller, 1, reference()));
+    }
+}

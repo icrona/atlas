@@ -1,0 +1,220 @@
+package dev.atlas.ledger.integration;
+
+import static dev.atlas.ledger.integration.PostingHarness.BANK;
+import static dev.atlas.ledger.integration.PostingHarness.credit;
+import static dev.atlas.ledger.integration.PostingHarness.debit;
+import static dev.atlas.ledger.integration.PostingHarness.payin;
+import static dev.atlas.ledger.integration.PostingHarness.reference;
+import static dev.atlas.ledger.integration.PostingHarness.request;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.atlas.contracts.ledger.v1.PostEntryRequest;
+import dev.atlas.contracts.ledger.v1.PostEntryResponse;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntFunction;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/** Many calls at once, each on its own thread, released together. */
+class PostingConcurrencyTest {
+
+    private static final int POSTERS = 32;
+
+    private static PostingHarness harness;
+
+    private final UUID shop = UUID.randomUUID();
+
+    @BeforeAll
+    static void start() {
+        harness = PostingHarness.start();
+    }
+
+    @AfterAll
+    static void stop() {
+        if (harness != null) {
+            harness.close();
+        }
+    }
+
+    @AfterEach
+    void theBooksStayRight() {
+        harness.assertBooksAreRight();
+    }
+
+    @Test
+    void acceptance07_concurrentPostersCannotOverdrawAnAccount() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            var available = harness.funded(shop, "SELLER_AVAILABLE", 1_000);
+            var transit = harness.open(shop, "PAYOUTS_IN_TRANSIT");
+
+            var answers = atOnce(POSTERS, poster -> {
+                var payout = request("payout-reserve", shop, debit(available, 100), credit(transit, 100))
+                        .build();
+                return () -> postUntilAnswered(payout);
+            });
+
+            assertThat(answers.stream().filter(PostEntryResponse::hasEntry)).hasSize(10);
+            assertThat(answers.stream().filter(PostEntryResponse::hasRefusal)).hasSize(POSTERS - 10);
+            assertThat(harness.balance(available)).isZero();
+            assertThat(harness.balance(transit)).isEqualTo(1_000);
+        }
+    }
+
+    @Test
+    void twoCallsWithOneKeyMakeOneEntryAndGetTheSameAnswer() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        for (int round = 0; round < 50; round++) {
+            var request = payin(shop, seller, 10, reference());
+
+            var answers = atOnce(2, caller -> () -> postUntilAnswered(request));
+
+            assertThat(answers.get(0).hasEntry()).isTrue();
+            assertThat(answers.get(1)).isEqualTo(answers.get(0));
+            assertThat(entries(request)).isEqualTo(1);
+        }
+        assertThat(harness.balance(seller)).isEqualTo(500);
+    }
+
+    @Test
+    void manyCallsWithOneKeyMakeOneEntry() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        var request = payin(shop, seller, 10, reference());
+
+        var answers = atOnce(POSTERS, caller -> () -> postUntilAnswered(request));
+
+        assertThat(answers).containsOnly(answers.get(0));
+        assertThat(entries(request)).isEqualTo(1);
+        assertThat(harness.balance(seller)).isEqualTo(10);
+    }
+
+    // The money is there for one of the two calls. A second decision would refuse, and answer the key twice.
+    @Test
+    void twoCallsWithOneKeyThatCanBePaidOnceBothGetTheEntry() throws Exception {
+        for (int round = 0; round < 25; round++) {
+            var available = harness.funded(shop, "SELLER_AVAILABLE", 10);
+            var transit = harness.open(shop, "PAYOUTS_IN_TRANSIT");
+            var payout = request("payout-reserve", shop, debit(available, 10), credit(transit, 10))
+                    .build();
+
+            var answers = atOnce(2, caller -> () -> postUntilAnswered(payout));
+
+            assertThat(answers.get(0).hasEntry()).isTrue();
+            assertThat(answers.get(1)).isEqualTo(answers.get(0));
+            assertThat(harness.balance(available)).isZero();
+        }
+    }
+
+    @Test
+    void entriesThatLockTwoAccountsInOppositeRequestOrderDoNotDeadlock() throws Exception {
+        var pending = harness.funded(shop, "SELLER_PENDING", 100_000);
+        var available = harness.funded(shop, "SELLER_AVAILABLE", 100_000);
+        var deadlocks = deadlocks();
+        var posted = new AtomicInteger();
+
+        atOnce(16, worker -> () -> {
+            for (int i = 0; i < 25; i++) {
+                // Half the calls name one account first, half the other.
+                var entry = worker % 2 == 0
+                        ? request("release", shop, debit(pending, 1), credit(available, 1))
+                        : request("release", shop, debit(available, 1), credit(pending, 1));
+                // No retry: a deadlock or a timeout fails the test.
+                assertThat(harness.post(entry.build()).hasEntry()).isTrue();
+                posted.incrementAndGet();
+            }
+            return null;
+        });
+
+        assertThat(posted).hasValue(400);
+        assertThat(harness.balance(pending)).isEqualTo(100_000);
+        assertThat(harness.balance(available)).isEqualTo(100_000);
+        // The server counts a deadlock a little after it happens.
+        Thread.sleep(1_500);
+        assertThat(deadlocks()).isEqualTo(deadlocks);
+    }
+
+    @Test
+    void concurrentRecordingsForOneBankReferenceAreAcceptedOnce() throws Exception {
+        var seller = harness.open(shop, "SELLER_PENDING");
+        for (int round = 0; round < 20; round++) {
+            var reference = reference();
+            var bankBefore = harness.balance(BANK);
+
+            var codes = atOnce(16, caller -> {
+                var recording = payin(shop, seller, 10, reference);
+                return () -> {
+                    try {
+                        return postUntilAnswered(recording).hasEntry() ? Status.Code.OK : Status.Code.UNKNOWN;
+                    } catch (StatusRuntimeException e) {
+                        assertThat(PostingHarness.reasonOf(e)).isEqualTo("BANK_REFERENCE_ALREADY_RECORDED");
+                        return e.getStatus().getCode();
+                    }
+                };
+            });
+
+            assertThat(codes.stream().filter(Status.Code.OK::equals)).hasSize(1);
+            assertThat(codes.stream().filter(Status.Code.FAILED_PRECONDITION::equals))
+                    .hasSize(15);
+            assertThat(harness.balance(BANK)).isEqualTo(bankBefore + 10);
+        }
+    }
+
+    /** As a caller does: a busy or unavailable ledger wrote nothing it did not store, so the same call is sent again. */
+    private static PostEntryResponse postUntilAnswered(PostEntryRequest request) throws InterruptedException {
+        StatusRuntimeException last = null;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                return harness.post(request);
+            } catch (StatusRuntimeException e) {
+                var code = e.getStatus().getCode();
+                if (code != Status.Code.ABORTED && code != Status.Code.UNAVAILABLE) {
+                    throw e;
+                }
+                last = e;
+                Thread.sleep(50);
+            }
+        }
+        throw last;
+    }
+
+    private static <T> List<T> atOnce(int threads, IntFunction<Callable<T>> call)
+            throws InterruptedException, ExecutionException {
+        var barrier = new CyclicBarrier(threads);
+        try (var executor = Executors.newFixedThreadPool(threads)) {
+            var calls = new ArrayList<Future<T>>();
+            for (int i = 0; i < threads; i++) {
+                var task = call.apply(i);
+                calls.add(executor.submit(() -> {
+                    barrier.await(60, TimeUnit.SECONDS);
+                    return task.call();
+                }));
+            }
+            var results = new ArrayList<T>();
+            for (var future : calls) {
+                results.add(future.get());
+            }
+            return results;
+        }
+    }
+
+    private static long entries(PostEntryRequest request) {
+        return harness.count(
+                "SELECT count(*) FROM ledger.journal_entries WHERE idempotency_key = ?", request.getIdempotencyKey());
+    }
+
+    private static long deadlocks() {
+        return harness.count("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()");
+    }
+}
