@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -82,8 +83,13 @@ type instance struct {
 	done     chan error
 }
 
-// start runs edge-api on free ports until ctx ends or the test does.
+// start runs edge-api in the ci profile on free ports until ctx ends or the test does.
 func start(ctx context.Context, t *testing.T, ledgerAddr string) instance {
+	t.Helper()
+	return startProfile(ctx, t, config.CI, ledgerAddr)
+}
+
+func startProfile(ctx context.Context, t *testing.T, profile config.Profile, ledgerAddr string) instance {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
 	apiListener, opsListener := listener(t), listener(t)
@@ -92,7 +98,7 @@ func start(ctx context.Context, t *testing.T, ledgerAddr string) instance {
 		ops:  "http://" + opsListener.Addr().String(),
 		done: make(chan error, 1),
 	}
-	cfg := config.Config{Profile: config.CI, LedgerAddr: ledgerAddr}
+	cfg := config.Config{Profile: profile, LedgerAddr: ledgerAddr}
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	finished := make(chan struct{})
 	go func() {
@@ -152,6 +158,22 @@ func TestBalanceOverGRPC(t *testing.T) {
 	missing := get(balanceURL(in, unknownID))
 	if missing.status != 404 || missing.body["code"] != "NOT_FOUND" {
 		t.Fatalf("unknown account: %+v", missing)
+	}
+}
+
+// Acceptance test 8, through the wiring: the profile reaches the routes.
+func TestTheDevRouteIsNotThereInTheKindProfile(t *testing.T) {
+	var calls atomic.Int32
+	_, addr := startLedger(t, &ledgerServer{seen: func(context.Context) { calls.Add(1) }})
+	in := startProfile(context.Background(), t, config.Kind, addr)
+
+	got := get(balanceURL(in, knownID))
+
+	if got.status != 404 || got.body["code"] != "NOT_FOUND" {
+		t.Fatalf("got %+v", got)
+	}
+	if calls.Load() != 0 {
+		t.Error("the ledger was called")
 	}
 }
 
