@@ -1,6 +1,9 @@
 # Operations view
 
-> Status: design. Nothing described here is built yet.
+> Status: design. As of milestone 2, these parts are built: traces, metrics and logs from `edge-api` and `ledger` into
+> Tempo, Prometheus and Loki, shown in Grafana; the ledger's scheduled-job metrics; the Compose stack; and the
+> pull-request, mutation-testing and code-scanning workflows. Dashboards, alerts, service-level objectives, runbooks,
+> releases, Kubernetes, replication and backups are not built yet.
 
 How will Atlas be watched, built, released and run? This page covers observability (what the system reports about
 itself), delivery, the runtime, behaviour in failure and backups. The decisions are in
