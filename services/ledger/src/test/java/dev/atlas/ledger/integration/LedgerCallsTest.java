@@ -108,6 +108,9 @@ class LedgerCallsTest {
     @ParameterizedTest
     @CsvSource({
         "BANK_SAFEGUARDING, true, SGD, k",
+        "BANK_SAFEGUARDING, false, SGD, k",
+        "SUSPENSE, false, SGD, k",
+        "REFUNDS_IN_TRANSIT, false, SGD, k",
         "SELLER_PENDING, false, SGD, k",
         "NO_SUCH_TYPE, true, SGD, k",
         "SELLER_PENDING, true, IDR, k",

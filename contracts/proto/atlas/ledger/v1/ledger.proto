@@ -59,7 +59,8 @@ message GetBalanceResponse {
 message OpenAccountRequest {
   // For example "seller:{seller id}:SELLER_PENDING".
   string idempotency_key = 1;
-  // A UUID. Empty for a platform account.
+  // A UUID. Required: the platform's own accounts are made by the ledger's migrations, and an opening without a
+  // marketplace is refused.
   string marketplace_id = 2;
   // An account type of the glossary, for example SELLER_PENDING.
   string type = 3;

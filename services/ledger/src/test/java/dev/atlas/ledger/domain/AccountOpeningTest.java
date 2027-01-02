@@ -13,17 +13,22 @@ class AccountOpeningTest {
     private static final Currency SGD = Currency.getInstance("SGD");
 
     @Test
-    void aSellerAccountBelongsToAMarketplaceAndSuspenseToThePlatform() {
+    void aSellerAccountBelongsToAMarketplace() {
         assertThat(new AccountOpening(Optional.of(SHOP), AccountType.SELLER_PENDING, "s-1", SGD).ownerRef())
                 .isEqualTo("s-1");
-        assertThat(new AccountOpening(Optional.empty(), AccountType.SUSPENSE, "", SGD).marketplaceId())
-                .isEmpty();
     }
 
     @Test
-    void aTypeCannotHaveTheWrongOwner() {
-        assertRefused(() -> new AccountOpening(Optional.empty(), AccountType.SELLER_PENDING, "", SGD));
+    void noPlatformAccountCanBeOpened() {
+        for (var type : AccountType.values()) {
+            assertRefused(() -> new AccountOpening(Optional.empty(), type, "", SGD));
+        }
+    }
+
+    @Test
+    void aMarketplaceCannotOwnAPlatformType() {
         assertRefused(() -> new AccountOpening(Optional.of(SHOP), AccountType.SUSPENSE, "", SGD));
+        assertRefused(() -> new AccountOpening(Optional.of(SHOP), AccountType.BANK_SAFEGUARDING, "", SGD));
     }
 
     @Test

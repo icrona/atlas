@@ -25,7 +25,12 @@ public record AccountOpening(
         if (!currency.equals(LEDGER_CURRENCY)) {
             throw new InvalidEntryException("An account is in " + LEDGER_CURRENCY);
         }
-        if (marketplaceId.isPresent() ? !type.mayBeOwnedByAMarketplace() : !type.mayBeOwnedByThePlatform()) {
+        // The platform's accounts are made by migrations, one of each. A second bank account would leave I4 open to
+        // two readings.
+        if (marketplaceId.isEmpty()) {
+            throw new InvalidEntryException("A platform account cannot be opened, only an account of a marketplace");
+        }
+        if (!type.mayBeOwnedByAMarketplace()) {
             throw new InvalidEntryException("An account of type " + type + " cannot have this owner");
         }
     }

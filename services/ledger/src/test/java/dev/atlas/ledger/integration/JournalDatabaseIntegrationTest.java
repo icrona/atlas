@@ -260,6 +260,18 @@ class JournalDatabaseIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"BANK_SAFEGUARDING", "SUSPENSE", "REFUNDS_IN_TRANSIT"})
+    void thereIsOnePlatformAccountOfEachType(String type) throws SQLException {
+        try (var connection = platform();
+                var statement = connection.createStatement()) {
+            assertThatThrownBy(() -> statement.executeUpdate("INSERT INTO ledger.accounts (id, type, currency,"
+                            + " normal_side, allow_negative) VALUES (gen_random_uuid(), '" + type
+                            + "', 'SGD', 'DEBIT', true)"))
+                    .hasMessageContaining("accounts_platform_type_currency");
+        }
+    }
+
     // The leader's job, which runs as the platform role.
     @Test
     void thePlatformRoleCanCreateAMonthAheadAndCallAgain() throws SQLException {
