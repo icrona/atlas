@@ -24,6 +24,7 @@ grpc-protobuf = { module = "io.grpc:grpc-protobuf" }
 grpc-stub = { module = "io.grpc:grpc-stub" }
 # The API only: the Java agent in the image supplies the implementation.
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java" }
 protobuf-compiler = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
 grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "grpc" }

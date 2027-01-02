@@ -56,7 +56,8 @@ final class PostingHarness implements AutoCloseable {
     private final ManagedChannel channel;
     private final LedgerServiceBlockingStub stub;
 
-    private PostingHarness(int connections) {
+    private PostingHarness(
+            int connections, List<String> settings, ApplicationContextInitializer<GenericApplicationContext> more) {
         database = LedgerUnderTest.startDatabase();
         LedgerUnderTest.migrate(database);
         // Before the service opens a connection, so that every session of the platform role has the search path.
@@ -64,7 +65,9 @@ final class PostingHarness implements AutoCloseable {
         ApplicationContextInitializer<GenericApplicationContext> beans = context -> {
             context.registerBean(TraceparentInterceptor.class);
         };
-        ledger = LedgerUnderTest.serve(database, List.of("--LEDGER_DB_POOL_SIZE=" + connections), beans);
+        var arguments = new ArrayList<>(settings);
+        arguments.add("--LEDGER_DB_POOL_SIZE=" + connections);
+        ledger = LedgerUnderTest.serve(database, arguments, beans, more);
         awaitAFullPool();
         channel = LedgerUnderTest.channel(ledger);
         var headers = new Metadata();
@@ -92,11 +95,15 @@ final class PostingHarness implements AutoCloseable {
     // More connections than any test has threads, so that the calls of a concurrency test meet in the database and
     // not in the queue for a connection.
     static PostingHarness start() {
-        return new PostingHarness(40);
+        return new PostingHarness(40, List.of(), context -> {});
+    }
+
+    static PostingHarness start(List<String> settings, ApplicationContextInitializer<GenericApplicationContext> beans) {
+        return new PostingHarness(40, settings, beans);
     }
 
     static PostingHarness startWithConnections(int connections) {
-        return new PostingHarness(connections);
+        return new PostingHarness(connections, List.of(), context -> {});
     }
 
     @Override

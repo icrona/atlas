@@ -4,6 +4,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -22,6 +23,7 @@ final class ArchitectureRules {
                 applicationUsesOnlyTheCore(root),
                 inboundAdaptersStayOutOfOutboundOnes(root),
                 inboundAdaptersStayAwayFromTheStore(root),
+                inboundAdaptersStayApart(root),
                 outboundAdaptersStayOutOfInboundOnes(root),
                 nothingButConfigUsesConfig(root),
                 noFloatingPointFields(root),
@@ -101,6 +103,11 @@ final class ArchitectureRules {
                 .should()
                 .dependOnClassesThat()
                 .resideInAnyPackage("org.jooq..", "java.sql..", root + ".application.port.out..");
+    }
+
+    // gRPC, the operations port and the scheduler each drive the application on their own.
+    static ArchRule inboundAdaptersStayApart(String root) {
+        return slices().matching(root + ".adapter.in.(*)..").should().notDependOnEachOther();
     }
 
     private static ArchRule outboundAdaptersStayOutOfInboundOnes(String root) {

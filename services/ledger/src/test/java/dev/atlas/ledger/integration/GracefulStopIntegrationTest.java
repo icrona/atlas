@@ -6,6 +6,7 @@ import static dev.atlas.ledger.integration.LedgerUnderTest.get;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
+import dev.atlas.ledger.adapter.in.scheduler.JobScheduler;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import java.io.IOException;
@@ -83,6 +84,10 @@ class GracefulStopIntegrationTest {
                 return new PlatformUnitOfWork() {
                     @Override
                     public <T> T execute(Function<LedgerSession, T> work) {
+                        // The scheduled jobs use the unit of work too, and are not the call under test.
+                        if (Thread.currentThread().getName().startsWith(JobScheduler.THREAD_PREFIX)) {
+                            return units.execute(work);
+                        }
                         inFlight.countDown();
                         try {
                             assertThat(release.await(60, TimeUnit.SECONDS)).isTrue();
