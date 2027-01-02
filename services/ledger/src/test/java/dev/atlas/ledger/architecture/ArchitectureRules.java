@@ -33,6 +33,7 @@ final class ArchitectureRules {
     // balance, the schedulers, and queries under a platform token. Add a class here when it is written.
     private static final List<String> PLATFORM_USE_CASES = List.of(
             "application.GetBalanceService",
+            "application.JournalPartitionsService",
             "application.ListEntriesService",
             "application.OpenAccountService",
             "application.PostEntryService",
