@@ -131,6 +131,7 @@ jobs:
           go-version-file: services/edge-api/go.mod
           cache-dependency-path: |
             services/edge-api/go.sum
+            libs/go/go.sum
             ops/invariant-checker/go.sum
             ops/loadgen/go.sum
             sim/bank-sim/go.sum

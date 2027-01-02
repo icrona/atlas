@@ -26,14 +26,19 @@ type server struct {
 	logger   *slog.Logger
 }
 
+// Guards are the two signature checks. A nil one leaves its paths as unknown as any other.
+type Guards struct {
+	Marketplace, Bank Guard
+}
+
 // NewAPI returns the handler of the API port. The development routes exist only when devRoutes is true.
-func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Handler {
+func NewAPI(balances *app.Balances, devRoutes bool, guards Guards, logger *slog.Logger) http.Handler {
 	s := &server{balances: balances, logger: logger}
-	mux := http.NewServeMux()
 	// Every path nothing else claims, so that "no such route" is a problem body too.
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, api.ErrorCodeNOTFOUND, "There is nothing at this path.")
 	})
+	mux := newRouter(guards, notFound)
 	if devRoutes {
 		api.HandlerWithOptions(s, api.StdHTTPServerOptions{
 			BaseRouter: mux,
@@ -44,12 +49,42 @@ func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Ha
 	}
 	// A server span and the request metrics for every request on this port. The operations port has neither.
 	// The route middleware is what puts http.route on the span: only the mux knows which pattern matched.
-	return otelhttp.NewHandler(withTraceHeader(s.recover(otelhttp.RouteMiddleware(mux))), "edge-api",
+	return withoutQuery(otelhttp.NewHandler(withQuery(withTraceHeader(s.recover(otelhttp.RouteMiddleware(mux)))), "edge-api",
 		otelhttp.WithRouteTracking(),
 		// Every caller is outside: the trace starts here. A caller's traceparent is recorded as a link, never used as
 		// the parent, so a caller cannot choose Atlas's trace ids (ADR-0015).
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
-	)
+	))
+}
+
+type queryKey struct{}
+
+// withoutQuery keeps the query from the instrumentation, which would put it on the span as url.query. A query is the
+// caller's text, and traces hold ids only. withQuery gives it back. RequestURI, which is what is signed, is untouched.
+func withoutQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		url := *r.URL
+		url.RawQuery = ""
+		stripped := r.WithContext(context.WithValue(r.Context(), queryKey{}, r.URL.RawQuery))
+		stripped.URL = &url
+		next.ServeHTTP(w, stripped)
+	})
+}
+
+func withQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if query, ok := r.Context().Value(queryKey{}).(string); ok {
+			// On this request and not a copy: the instrumentation reads the pattern the mux sets on it.
+			url := *r.URL
+			url.RawQuery = query
+			r.URL = &url
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // GetDevAccountBalance serves GET /dev/v1/accounts/{accountId}/balance.
@@ -123,8 +158,13 @@ func (s *server) recover(next http.Handler) http.Handler {
 
 // log writes what went wrong. It never writes a request or response body.
 func (s *server) log(r *http.Request, level slog.Level, message string, err error) {
-	s.logger.LogAttrs(r.Context(), level, message,
-		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()))
+	attrs := []slog.Attr{
+		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()),
+	}
+	if caller, ok := CallerFrom(r.Context()); ok {
+		attrs = append(attrs, slog.String("marketplace_id", caller.MarketplaceID))
+	}
+	s.logger.LogAttrs(r.Context(), level, message, attrs...)
 }
 
 func writeJSON(w http.ResponseWriter, status int, contentType string, body any) {

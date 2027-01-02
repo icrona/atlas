@@ -13,6 +13,7 @@ linters:
     depguard:
       # The dependency rules of ADR-0010: adapters -> app -> domain. Proved by tools/lint-go.sh.
       # A new folder under internal/adapter needs its own rule here. The proof fails until it has one.
+      # domain and app may not import libs/go either (ADR-0023): only adapters and the wiring do.
       rules:
         domain:
           list-mode: strict
@@ -49,6 +50,30 @@ linters:
           files: ["**/internal/adapter/telemetry/**"]
           allow:
             - github.com/icrona/atlas/services/edge-api/internal/adapter/telemetry
+          deny:
+            - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
+              desc: adapters reach each other through app only
+        adapter-kms:
+          list-mode: lax
+          files: ["**/internal/adapter/kms/**"]
+          allow:
+            - github.com/icrona/atlas/services/edge-api/internal/adapter/kms
+          deny:
+            - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
+              desc: adapters reach each other through app only
+        adapter-postgres:
+          list-mode: lax
+          files: ["**/internal/adapter/postgres/**"]
+          allow:
+            - github.com/icrona/atlas/services/edge-api/internal/adapter/postgres
+          deny:
+            - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
+              desc: adapters reach each other through app only
+        adapter-secrets:
+          list-mode: lax
+          files: ["**/internal/adapter/secrets/**"]
+          allow:
+            - github.com/icrona/atlas/services/edge-api/internal/adapter/secrets
           deny:
             - pkg: github.com/icrona/atlas/services/edge-api/internal/adapter
               desc: adapters reach each other through app only

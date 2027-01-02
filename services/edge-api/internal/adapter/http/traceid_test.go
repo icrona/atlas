@@ -86,7 +86,7 @@ func TestEveryResponseCarriesTheTraceIDOfItsSpan(t *testing.T) {
 func TestACallerDoesNotChooseTheTraceID(t *testing.T) {
 	spans := recordSpans(t)
 	const callers = "0af7651916cd43dd8448eb211c80319c"
-	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, Guards{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
 	req.Header.Set("traceparent", "00-"+callers+"-b7ad6b7169203331-01")
 	res := httptest.NewRecorder()

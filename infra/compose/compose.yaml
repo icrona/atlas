@@ -53,9 +53,14 @@ services:
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
       LEDGER_DB_TENANT_PASSWORD: ${LEDGER_DB_TENANT_PASSWORD:?}
       LEDGER_DB_CHECKER_PASSWORD: ${LEDGER_DB_CHECKER_PASSWORD:?}
+      # The same for edge-api's database.
+      EDGE_DB_MIGRATOR_PASSWORD: ${EDGE_DB_MIGRATOR_PASSWORD:?}
+      EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?}
+      EDGE_DB_CHECKER_PASSWORD: ${EDGE_DB_CHECKER_PASSWORD:?}
     volumes:
       - pgdata:/var/lib/postgresql
       - ../../services/ledger/db/init-roles.sh:/docker-entrypoint-initdb.d/10-ledger-roles.sh:ro
+      - ../../services/edge-api/db/init-roles.sh:/docker-entrypoint-initdb.d/11-edge-roles.sh:ro
     tmpfs:
       - /tmp
       - /var/run/postgresql:uid=70,gid=70
@@ -144,7 +149,30 @@ services:
       test: ["CMD", "/edge-api", "healthcheck"]
     # It does not depend on the ledger: edge-api starts and stays ready without it.
     depends_on:
+      edge-migrate:
+        condition: service_completed_successfully
       otel-collector: *after-collector
+
+  # --- core: edge-api's database ---
+
+  # One shot. The only container that gets the password of edge's migrator. edge-api itself does not use the database
+  # yet: its store needs KMS and Secrets Manager, and LocalStack is not in "core" here.
+  edge-migrate:
+    <<: *hardening
+    profiles: [core]
+    image: atlas/edge-api
+    # The image that "edge-api" builds. It is never pulled from a registry.
+    pull_policy: never
+    command: ["migrate"]
+    restart: "no"
+    mem_limit: 64m
+    environment:
+      EDGE_API_DB_URL: postgres://postgres:5432/edge?sslmode=disable
+      EDGE_API_DB_MIGRATOR_USER: edge_migrator
+      EDGE_API_DB_MIGRATOR_PASSWORD: ${EDGE_DB_MIGRATOR_PASSWORD:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # --- core: the simulated bank. It stands outside Atlas and is a block of its own. ---
 

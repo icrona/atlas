@@ -54,6 +54,7 @@ same() {
 same NODE_VERSION web/.nvmrc 'p'
 same NODE_VERSION e2e/.nvmrc 'p'
 same NODE_VERSION web/Dockerfile 's/^FROM node:([0-9.]+)[-@].*/\1/p'
+same GO_VERSION libs/go/go.mod 's/^go ([0-9.]+)$/\1/p'
 same GO_VERSION services/edge-api/go.mod 's/^go ([0-9.]+)$/\1/p'
 same GO_VERSION services/edge-api/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
 same GO_VERSION ops/invariant-checker/go.mod 's/^go ([0-9.]+)$/\1/p'

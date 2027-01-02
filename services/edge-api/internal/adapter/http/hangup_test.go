@@ -28,7 +28,7 @@ func TestACallerThatHangsUpIsNotAnError(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	handler := NewAPI(app.NewBalances(hangingUp{cancel}), true, logger)
+	handler := NewAPI(app.NewBalances(hangingUp{cancel}), true, Guards{}, logger)
 	res := httptest.NewRecorder()
 
 	handler.ServeHTTP(res, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
