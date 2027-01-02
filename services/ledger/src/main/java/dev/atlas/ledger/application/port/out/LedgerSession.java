@@ -4,4 +4,13 @@ package dev.atlas.ledger.application.port.out;
 public interface LedgerSession {
 
     AccountRepository accounts();
+
+    /** Platform work only, like the three below: the tenant role has no right on these tables. */
+    AnswerStore answers();
+
+    JournalStore journal();
+
+    BankMovementRepository bankMovements();
+
+    Outbox outbox();
 }

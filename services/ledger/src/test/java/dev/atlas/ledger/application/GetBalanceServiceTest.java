@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.atlas.ledger.application.port.out.AccountRepository;
+import dev.atlas.ledger.application.port.out.AnswerStore;
+import dev.atlas.ledger.application.port.out.BankMovementRepository;
+import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import dev.atlas.ledger.application.port.out.OpenedAccount;
+import dev.atlas.ledger.application.port.out.Outbox;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
@@ -13,6 +17,7 @@ import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.Money;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
@@ -40,15 +45,47 @@ class GetBalanceServiceTest {
         return new PlatformUnitOfWork() {
             @Override
             public <T> T execute(Function<LedgerSession, T> work) {
-                return work.apply(() -> new AccountsOf(found));
+                return work.apply(new SessionOf(new AccountsOf(found)));
             }
         };
+    }
+
+    private record SessionOf(AccountRepository accounts) implements LedgerSession {
+        @Override
+        public AnswerStore answers() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public JournalStore journal() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public BankMovementRepository bankMovements() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Outbox outbox() {
+            throw new UnsupportedOperationException();
+        }
     }
 
     private record AccountsOf(Optional<Account> found) implements AccountRepository {
         @Override
         public Optional<Account> findById(AccountId id) {
             return found;
+        }
+
+        @Override
+        public List<Account> lock(List<AccountId> ids) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void updateBalances(List<Account> accounts) {
+            throw new UnsupportedOperationException();
         }
 
         @Override

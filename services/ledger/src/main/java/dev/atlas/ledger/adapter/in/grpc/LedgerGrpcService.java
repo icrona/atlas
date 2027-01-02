@@ -5,8 +5,15 @@ import dev.atlas.contracts.ledger.v1.GetBalanceResponse;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
 import dev.atlas.contracts.ledger.v1.OpenAccountRequest;
 import dev.atlas.contracts.ledger.v1.OpenAccountResponse;
+import dev.atlas.contracts.ledger.v1.PostEntryRequest;
+import dev.atlas.contracts.ledger.v1.PostEntryResponse;
+import dev.atlas.contracts.ledger.v1.Refusal;
+import dev.atlas.contracts.ledger.v1.RefusalReason;
+import dev.atlas.ledger.adapter.contract.EntryMessages;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.OpenAccount;
+import dev.atlas.ledger.application.PostEntry;
+import dev.atlas.ledger.application.PostResult;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
@@ -25,7 +32,10 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
     private final GetBalance getBalance;
     private final OpenAccount openAccount;
 
-    public LedgerGrpcService(GetBalance getBalance, OpenAccount openAccount) {
+    private final PostEntry postEntry;
+
+    public LedgerGrpcService(GetBalance getBalance, OpenAccount openAccount, PostEntry postEntry) {
+        this.postEntry = postEntry;
         this.getBalance = getBalance;
         this.openAccount = openAccount;
     }
@@ -65,6 +75,29 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
                                 .open(caller(), command.key(), command.opening())
                                 .toString())
                         .build());
+    }
+
+    @Override
+    public void postEntry(PostEntryRequest request, StreamObserver<PostEntryResponse> response) {
+        answer(
+                "PostEntry",
+                response,
+                () -> PostRequests.toEntry(request),
+                entry -> toResponse(postEntry.post(caller(), entry)));
+    }
+
+    private static PostEntryResponse toResponse(PostResult result) {
+        var response = PostEntryResponse.newBuilder();
+        switch (result) {
+            case PostResult.Accepted accepted -> response.setEntry(EntryMessages.entry(accepted.entry()));
+            case PostResult.Refused refused ->
+                response.setRefusal(Refusal.newBuilder()
+                        .setReason(
+                                switch (refused.reason()) {
+                                    case INSUFFICIENT_FUNDS -> RefusalReason.REFUSAL_REASON_INSUFFICIENT_FUNDS;
+                                }));
+        }
+        return response.build();
     }
 
     // Two steps, so that only what is wrong with the request is blamed on the caller: an IllegalArgumentException

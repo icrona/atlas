@@ -11,7 +11,9 @@ import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
+import dev.atlas.ledger.domain.Owner;
 import java.util.Currency;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jooq.DSLContext;
@@ -32,6 +34,33 @@ final class JooqAccountRepository implements AccountRepository {
                 .where(ACCOUNTS.ID.eq(id.value()))
                 .fetchOptional(row ->
                         new Account(id, AccountType.valueOf(row.value1()), Money.of(row.value2(), row.value3())));
+    }
+
+    @Override
+    public List<Account> lock(List<AccountId> ids) {
+        // One statement: PostgreSQL sorts first and then locks, so the rows are locked in ascending id order.
+        return sql.select(
+                        ACCOUNTS.ID, ACCOUNTS.MARKETPLACE_ID, ACCOUNTS.TYPE, ACCOUNTS.BALANCE_MINOR, ACCOUNTS.CURRENCY)
+                .from(ACCOUNTS)
+                .where(ACCOUNTS.ID.in(ids.stream().map(AccountId::value).toList()))
+                .orderBy(ACCOUNTS.ID)
+                .forUpdate()
+                .fetch(row -> new Account(
+                        new AccountId(row.value1()),
+                        AccountType.valueOf(row.value3()),
+                        Money.of(row.value4(), row.value5()),
+                        row.value2() == null ? Owner.PLATFORM : Owner.of(new MarketplaceId(row.value2()))));
+    }
+
+    @Override
+    public void updateBalances(List<Account> accounts) {
+        sql.batch(accounts.stream()
+                        .map(account -> sql.update(ACCOUNTS)
+                                .set(ACCOUNTS.BALANCE_MINOR, account.balance().amountMinor())
+                                .set(ACCOUNTS.VERSION, ACCOUNTS.VERSION.plus(1))
+                                .where(ACCOUNTS.ID.eq(account.id().value())))
+                        .toList())
+                .execute();
     }
 
     @Override

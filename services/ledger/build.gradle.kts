@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.jooq)
     implementation(libs.flyway.core)
     implementation(libs.hikari)
+    implementation(libs.opentelemetry.api)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
 

@@ -9,15 +9,19 @@ import dev.atlas.ledger.adapter.in.ops.OpsServer;
 import dev.atlas.ledger.adapter.out.postgres.JooqPlatformUnitOfWork;
 import dev.atlas.ledger.adapter.out.postgres.JooqSchemaVersion;
 import dev.atlas.ledger.adapter.out.postgres.JooqTenantUnitOfWork;
+import dev.atlas.ledger.adapter.out.telemetry.OpenTelemetryTraceContext;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetBalanceService;
 import dev.atlas.ledger.application.OpenAccount;
 import dev.atlas.ledger.application.OpenAccountService;
+import dev.atlas.ledger.application.PostEntry;
+import dev.atlas.ledger.application.PostEntryService;
 import dev.atlas.ledger.application.Readiness;
 import dev.atlas.ledger.application.UuidV7;
 import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
 import dev.atlas.ledger.application.port.out.SchemaVersion;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
+import dev.atlas.ledger.application.port.out.TraceContext;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -115,8 +119,18 @@ class LedgerConfig {
     }
 
     @Bean
-    LedgerGrpcService ledgerGrpcService(GetBalance getBalance, OpenAccount openAccount) {
-        return new LedgerGrpcService(getBalance, openAccount);
+    TraceContext traceContext() {
+        return new OpenTelemetryTraceContext();
+    }
+
+    @Bean
+    PostEntry postEntry(PlatformUnitOfWork units, Clock clock, UuidV7 ids, TraceContext traces) {
+        return new PostEntryService(units, clock, ids, traces);
+    }
+
+    @Bean
+    LedgerGrpcService ledgerGrpcService(GetBalance getBalance, OpenAccount openAccount, PostEntry postEntry) {
+        return new LedgerGrpcService(getBalance, openAccount, postEntry);
     }
 
     @Bean

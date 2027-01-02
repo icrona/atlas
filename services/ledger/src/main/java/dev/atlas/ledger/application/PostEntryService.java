@@ -1,0 +1,158 @@
+package dev.atlas.ledger.application;
+
+import dev.atlas.ledger.application.RequestRefusedException.Reason;
+import dev.atlas.ledger.application.port.out.LedgerSession;
+import dev.atlas.ledger.application.port.out.PlatformUnitOfWork;
+import dev.atlas.ledger.application.port.out.TraceContext;
+import dev.atlas.ledger.domain.Account;
+import dev.atlas.ledger.domain.AccountType;
+import dev.atlas.ledger.domain.BankNet;
+import dev.atlas.ledger.domain.Caller;
+import dev.atlas.ledger.domain.Decision;
+import dev.atlas.ledger.domain.EntryId;
+import dev.atlas.ledger.domain.EntryKind;
+import dev.atlas.ledger.domain.JournalEntry;
+import dev.atlas.ledger.domain.PostingDecision;
+import dev.atlas.ledger.domain.RequestHash;
+import dev.atlas.ledger.domain.Stamp;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * How an entry is posted (system design, section 3). Everything after the validation of {@link JournalEntry} runs in one
+ * transaction. The order of the locks is the same for every call, so that calls cannot deadlock: the key, then the
+ * accounts in ascending id order, then the bank reference.
+ */
+public final class PostEntryService implements PostEntry {
+
+    private final PlatformUnitOfWork units;
+    private final Clock clock;
+    private final UuidV7 ids;
+    private final TraceContext traces;
+
+    public PostEntryService(PlatformUnitOfWork units, Clock clock, UuidV7 ids, TraceContext traces) {
+        this.units = units;
+        this.clock = clock;
+        this.ids = ids;
+        this.traces = traces;
+    }
+
+    @Override
+    public PostResult post(Caller caller, JournalEntry entry) {
+        var traceparent = traces.traceparent();
+        try {
+            return units.execute(session -> post(session, caller, entry, traceparent));
+        } catch (KeyTakenException e) {
+            // The lock on the key makes this unlikely. The unique key is what guarantees one entry: the other
+            // transaction has committed, so reading again finds its answer.
+            return units.execute(session -> post(session, caller, entry, traceparent));
+        }
+    }
+
+    private PostResult post(LedgerSession session, Caller caller, JournalEntry entry, Optional<String> traceparent) {
+        var answers = session.answers();
+        // Two calls with one key run one after the other. The second then finds the answer of the first, and never
+        // reaches the balances: without the lock it would decide again, on balances the first has already changed.
+        answers.lockKey(entry.key());
+        var stored = answers.find(entry.key());
+        var early = PostingDecision.answerWithoutPosting(caller, entry, stored);
+        if (early.isPresent()) {
+            return repeat(session, entry, early.get());
+        }
+        // Before any lock and before the decision, so that a wrong pointer never becomes a stored refusal.
+        if (entry.reversesEntryId().isPresent()
+                && !session.journal().exists(entry.reversesEntryId().get())) {
+            throw new RequestRefusedException(Reason.UNKNOWN_ENTRY, "The entry to reverse is unknown");
+        }
+
+        var accounts = session.accounts().lock(entry.accountsInLockOrder());
+        var bankNet = lockBankNet(session, entry, accounts);
+
+        // Read after the locks, so that the time of an entry is the time it was posted, not the time it queued.
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var stamp = new Stamp(new EntryId(ids.at(now)), ids.at(now), now);
+        var decision = PostingDecision.decide(caller, entry, accounts, bankNet, stored, stamp);
+        return switch (decision) {
+            case Decision.Posted posted -> write(session, posted, traceparent);
+            case Decision.Refused refused -> {
+                // The refusal is the key's answer, and it is all that stays (system design, section 3, step 5).
+                if (bankNet instanceof BankNet.Loaded) {
+                    session.bankMovements().undoLock();
+                }
+                answers.insert(refused.answer());
+                yield new PostResult.Refused(refused.reason());
+            }
+            // Thrown, so that the transaction rolls back and nothing stays, the new bank reference row included.
+            case Decision.Rejected rejected -> throw refusal(rejected);
+            case Decision.Replay replay -> throw new IllegalStateException("No answer was stored: " + replay);
+            case Decision.ReplayRefusal replay -> throw new IllegalStateException("No answer was stored: " + replay);
+            case Decision.Conflict conflict -> throw new IllegalStateException("No answer was stored: " + conflict);
+        };
+    }
+
+    // A repeat says "already done", so it first writes and commits: that commit waits for a standby, which by then
+    // holds the entry too (system design, "What a commit guarantees").
+    private static PostResult repeat(LedgerSession session, JournalEntry entry, Decision early) {
+        return switch (early) {
+            case Decision.Replay replay -> {
+                session.answers().confirm(entry.key());
+                yield new PostResult.Accepted(session.journal()
+                        .findById(replay.entryId())
+                        .orElseThrow(() -> new IllegalStateException("The key's entry is not in the journal")));
+            }
+            case Decision.ReplayRefusal replay -> {
+                session.answers().confirm(entry.key());
+                yield new PostResult.Refused(replay.reason());
+            }
+            case Decision.Conflict conflict ->
+                throw new RequestRefusedException(Reason.IDEMPOTENCY_CONFLICT, "The key was used for another request");
+            case Decision.Rejected rejected -> throw refusal(rejected);
+            case Decision.Posted posted -> throw new IllegalStateException("Nothing is posted without accounts");
+            case Decision.Refused refused -> throw new IllegalStateException("Nothing is refused without accounts");
+        };
+    }
+
+    // Only a recording or a correction reads the net. An internal entry that touches the bank account is refused by
+    // the decision before it needs one.
+    private static BankNet lockBankNet(LedgerSession session, JournalEntry entry, List<Account> accounts) {
+        boolean touchesBank = accounts.stream().anyMatch(account -> account.type() == AccountType.BANK_SAFEGUARDING);
+        if (!touchesBank || entry.kind().classification() == EntryKind.Classification.INTERNAL) {
+            return BankNet.NOT_LOADED;
+        }
+        var reference = entry.bankReference();
+        return new BankNet.Loaded(reference, session.bankMovements().lockNet(reference));
+    }
+
+    private PostResult write(LedgerSession session, Decision.Posted posted, Optional<String> traceparent) {
+        var entry = RecordedEntry.of(posted.entry());
+        var postingIds = entry.postings().stream()
+                .map(posting -> ids.at(entry.createdAt()).toString())
+                // Ascending in the order of the request, so that reading by id gives that order back. The text of a
+                // UUID sorts as the database sorts it.
+                .sorted()
+                .map(java.util.UUID::fromString)
+                .toList();
+        var hash = RequestHash.of(posted.entry().entry());
+
+        session.accounts().updateBalances(posted.accounts());
+        session.journal().insert(entry, postingIds, hash, traceparent);
+        posted.bankMovement().ifPresent(session.bankMovements()::save);
+        session.answers().insert(posted.answer());
+        var event = posted.event();
+        session.outbox().add(event.eventId(), entry, event.aggregateVersion(), event.occurredAt(), traceparent);
+        return new PostResult.Accepted(entry);
+    }
+
+    private static RequestRefusedException refusal(Decision.Rejected rejected) {
+        var reason = switch (rejected.rejection()) {
+            case VALIDATION_FAILED -> Reason.VALIDATION_FAILED;
+            case UNKNOWN_ACCOUNT -> Reason.UNKNOWN_ACCOUNT;
+            case FORBIDDEN -> Reason.FORBIDDEN;
+            case BANK_REFERENCE_ALREADY_RECORDED -> Reason.BANK_REFERENCE_ALREADY_RECORDED;
+            case NET_CHANGED -> Reason.NET_CHANGED;
+        };
+        return new RequestRefusedException(reason, rejected.detail());
+    }
+}

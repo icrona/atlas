@@ -5,7 +5,11 @@ import dev.atlas.ledger.application.LedgerBusyException;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
 import dev.atlas.ledger.application.MissingPartitionException;
 import dev.atlas.ledger.application.port.out.AccountRepository;
+import dev.atlas.ledger.application.port.out.AnswerStore;
+import dev.atlas.ledger.application.port.out.BankMovementRepository;
+import dev.atlas.ledger.application.port.out.JournalStore;
 import dev.atlas.ledger.application.port.out.LedgerSession;
+import dev.atlas.ledger.application.port.out.Outbox;
 import java.sql.SQLException;
 import java.sql.SQLTransientException;
 import java.util.List;
@@ -36,10 +40,34 @@ final class JooqTransactions {
 
     private static LedgerSession session(DSLContext sql) {
         var accounts = new JooqAccountRepository(sql);
+        var answers = new JooqAnswerStore(sql);
+        var journal = new JooqJournalStore(sql);
+        var bankMovements = new JooqBankMovementRepository(sql);
+        var outbox = new JooqOutbox(sql);
         return new LedgerSession() {
             @Override
             public AccountRepository accounts() {
                 return accounts;
+            }
+
+            @Override
+            public AnswerStore answers() {
+                return answers;
+            }
+
+            @Override
+            public JournalStore journal() {
+                return journal;
+            }
+
+            @Override
+            public BankMovementRepository bankMovements() {
+                return bankMovements;
+            }
+
+            @Override
+            public Outbox outbox() {
+                return outbox;
             }
         };
     }

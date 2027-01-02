@@ -4,12 +4,22 @@ import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
 import dev.atlas.ledger.domain.IdempotencyKey;
+import java.util.List;
 import java.util.Optional;
 
 /** Outbound port: where accounts are kept. */
 public interface AccountRepository {
 
     Optional<Account> findById(AccountId id);
+
+    /**
+     * Locks the accounts until the transaction ends, in the order given, which is ascending id order. Returns those that
+     * exist, with their owners, in that order.
+     */
+    List<Account> lock(List<AccountId> ids);
+
+    /** Writes the new balance of each account and raises its version. */
+    void updateBalances(List<Account> accounts);
 
     /** Holds the key until the transaction ends. Another call for the key waits here. */
     void lockOpeningKey(IdempotencyKey key);
