@@ -1,10 +1,9 @@
 package httpadapter
 
 import (
-	"context"
 	"net/http"
 
-	"go.opentelemetry.io/otel/trace"
+	"github.com/icrona/atlas/libs/go/tracing"
 
 	"github.com/icrona/atlas/services/edge-api/internal/gen/api"
 )
@@ -18,21 +17,11 @@ const overloadedRetryAfterSeconds = "1"
 // traceHeader is the response header with the trace id of the request.
 const traceHeader = "X-Trace-Id"
 
-// traceID is the id of the request's trace: 32 lower-case hex digits. The response header and error bodies carry it.
-// It is empty only when there is no span, which is when no tracer provider is set.
-func traceID(ctx context.Context) string {
-	span := trace.SpanContextFromContext(ctx)
-	if !span.HasTraceID() {
-		return ""
-	}
-	return span.TraceID().String()
-}
-
 // withTraceHeader sets X-Trace-Id before the answer is written. It goes inside the handler that starts the server
 // span.
 func withTraceHeader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id := traceID(r.Context()); id != "" {
+		if id := tracing.TraceID(r.Context()); id != "" {
 			w.Header().Set(traceHeader, id)
 		}
 		next.ServeHTTP(w, r)
@@ -48,7 +37,7 @@ func newProblem(r *http.Request, status int, code api.ErrorCode, detail string) 
 		Detail:   &detail,
 		Instance: &instance,
 		Code:     code,
-		TraceId:  traceID(r.Context()),
+		TraceId:  tracing.TraceID(r.Context()),
 	}
 }
 
@@ -56,12 +45,17 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, code api.E
 	writeJSON(w, status, "application/problem+json", newProblem(r, status, code, detail))
 }
 
-// writeInvalidAccountID answers VALIDATION_FAILED, which also lists the fields that do not fit.
+// writeInvalidAccountID answers VALIDATION_FAILED for the id in the path.
 func writeInvalidAccountID(w http.ResponseWriter, r *http.Request) {
+	writeFieldError(w, r, "accountId", "must be a UUID")
+}
+
+// writeFieldError answers VALIDATION_FAILED, which also lists the fields that do not fit.
+func writeFieldError(w http.ResponseWriter, r *http.Request, field, text string) {
 	problem := newProblem(r, http.StatusBadRequest, api.ErrorCodeVALIDATIONFAILED, "The request does not fit the contract.")
 	problem.Errors = &[]struct {
 		Field   string `json:"field"`
 		Problem string `json:"problem"`
-	}{{Field: "accountId", Problem: "must be a UUID"}}
+	}{{Field: field, Problem: text}}
 	writeJSON(w, http.StatusBadRequest, "application/problem+json", problem)
 }

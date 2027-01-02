@@ -37,10 +37,19 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 // run serves on the two listeners until ctx ends, then stops: it fails readiness, stops accepting, finishes the
 // requests in flight and closes the connection to the ledger. The tests pass their own listeners.
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger, apiListener, opsListener net.Listener) error {
-	ledger, err := grpcadapter.Dial(cfg.LedgerAddr, cfg.TokenKey)
-	if err != nil {
+	closeListeners := func() {
 		_ = apiListener.Close()
 		_ = opsListener.Close()
+	}
+	signed, err := openSigned(ctx, cfg, logger)
+	if err != nil {
+		closeListeners()
+		return err
+	}
+	defer signed.close()
+	ledger, err := grpcadapter.Dial(cfg.LedgerAddr, signed.tokenKey)
+	if err != nil {
+		closeListeners()
 		return err
 	}
 	defer func() {
@@ -50,8 +59,9 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger, apiListene
 	}()
 
 	var stopping atomic.Bool
-	apiServer := newServer(httpadapter.NewAPI(app.NewBalances(ledger), cfg.Profile.DevRoutes(), logger), logger)
-	opsServer := newServer(httpadapter.NewOps(stopping.Load), logger)
+	apiServer := newServer(
+		httpadapter.NewAPI(app.NewBalances(ledger), cfg.Profile.DevRoutes(), signed.guards, logger), logger)
+	opsServer := newServer(httpadapter.NewOps(stopping.Load, signed.ready), logger)
 
 	failed := make(chan error, 2)
 	go func() { failed <- apiServer.Serve(apiListener) }()
