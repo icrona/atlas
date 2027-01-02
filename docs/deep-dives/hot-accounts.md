@@ -47,7 +47,8 @@ The rule was twice the target, 600 entries a second, with the 99th percentile un
 
 ## Controls
 
-Same code, same machine, 30 seconds each.
+Same code, same machine, 30 seconds each. The result tables are kept
+([data](data/controls-before.txt)). The JSON of these runs was not kept.
 
 | Control | 8 clients | 32 clients | What it says |
 |---|---|---|---|
@@ -59,7 +60,13 @@ Same code, same machine, 30 seconds each.
 
 One client, every statement logged by PostgreSQL (`log_min_duration_statement = 0`). `Server` is the time PostgreSQL
 reports for the statement. `Gap` is the time from the end of the statement before to the start of this one: the network
-and the application. Logging slows the run, so read the shape and not the third digit.
+and the application. Both are averages over the pay-in transactions of one run (783 before, 1,008 after). Logging slows
+the run, so read the shape and not the third digit. One representative transaction of each run is kept:
+[before](data/statement-log-before.txt), [after](data/statement-log-after.txt). The full logs were not kept.
+
+PostgreSQL logs a statement as up to three steps: parse, bind and execute. `Server` adds their durations, and `Gap` is
+the time before the first of them. The time between the steps of one statement is in neither column. So the rows add up
+to less than the totals below the tables: after statement 3, to 9.7 of 10.8 ms before, and to 7.1 of 7.4 ms after.
 
 **Before.** The row lock on `BANK_SAFEGUARDING` is taken by statement 3 and freed by the commit, statement 15.
 
@@ -111,8 +118,10 @@ reference.
 1. **The bank reference row in one round trip.** The savepoint goes with an `INSERT ... ON CONFLICT DO UPDATE ...
    RETURNING` that adds the row or locks the one there. It was an insert and then a `SELECT ... FOR UPDATE`.
 2. **The clock is read by the statement that locks the accounts.** The locking query is a subquery, and the clock is
-   read outside it. PostgreSQL does not merge a locking subquery into the query around it, so each row's reading comes
-   after that row's lock. In the select list of the locking query itself, the clock would be read before the wait.
+   read outside it. PostgreSQL does not merge a locking subquery into the query around it, so each row is read after
+   its lock is granted. In the select list of the locking query itself, the clock would be read before the wait if the
+   holder left the row unchanged. Only if the holder changed the row does PostgreSQL's re-check evaluate that list
+   again, after the wait. A test pins this with a holder that only locks the row.
 3. **One statement writes the entry.** Balances, entry, postings, bank net, answer and event are data-modifying common
    table expressions. It counts the balances and nets it changed, and the posting fails unless each was changed once.
    The tables appear in the order that making a month locks them.
@@ -127,6 +136,10 @@ What stays apart, and why:
 | `SET LOCAL statement_timeout = 0` | It could be sent with the write. It is left to the transaction wrapper, which does it for every unit of work, so that no commit is ever cut short. |
 | `COMMIT` | It must be seen to succeed on its own: an unclear end is an unknown outcome. |
 
+- A test pins that a posting waiting for accounts holds no lock on the journal tables. Making a month locks accounts
+  first, so the other order could deadlock with it.
+- A journal entry now has at most 100 postings. All its writes are one statement, with a 5 s statement timeout, so a
+  very large entry would be refused as busy on every retry.
 - The refusal for lack of money still rolls the bank row back to the savepoint, and stores the answer.
 - Validation and the reversed-entry lookup already ran before the account locks. Request hash, posting ids and event
   bytes are short CPU work. Some of it needs the entry id, which needs the lock. They were not moved.
