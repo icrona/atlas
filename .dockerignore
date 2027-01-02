@@ -3,12 +3,16 @@
 !gradlew
 !gradle/
 !settings.gradle.kts
+!build.gradle.kts
 !gradle.properties
 !versions.env
 !contracts/proto/
 !services/ledger/build.gradle.kts
 !services/ledger/src/main/
 !services/ledger/entrypoint.sh
+!libs/java/build.gradle.kts
+!libs/java/src/main/
+!services/ledger/Download.java
 !contracts/buf.gen.yaml
 !contracts/buf.yaml
 !contracts/openapi/

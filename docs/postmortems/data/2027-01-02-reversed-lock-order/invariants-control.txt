@@ -1,0 +1,15 @@
+PASS     entry-balance        I1         every entry's debits equal its credits, per currency
+PASS     entry-postings       I1         every entry has at least two postings
+PASS     posting-currency     I1         every posting has its account's currency
+PASS     journal-history      I2         no row of a past month's partition was changed, added or removed
+PASS     account-balance      I3         every stored balance equals the sum of the account's postings
+PASS     account-limit        I3         no account that may not go below zero is below zero
+PASS     account-definition   I3 I4      every account has its type's normal side and limit
+PASS     books-balance        I4         BANK_SAFEGUARDING equals all other accounts, per currency
+PASS     bank-movement        I4         every bank reference's net equals its postings on BANK_SAFEGUARDING
+PASS     posting-marketplace  structure  every posting has its entry's and its account's marketplace
+PASS     entry-answer         structure  every entry has exactly one stored answer, with its key and hash
+PASS     entry-outbox         structure  every entry has exactly one outbox row
+PASS     partition-month      structure  every entry id lies in the month of its partition
+PASS     account-last-entry   structure  every account's last entry is the greatest of its postings
+All checks passed. Read 211 accounts, 7864 entries, 15728 postings in 738 ms.

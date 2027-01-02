@@ -34,6 +34,8 @@ while IFS= read -r path; do
     Makefile | versions.env | tools/*) workflows=true ;;
     # The invariant checker's tests apply the ledger's migrations and role script.
     services/ledger/src/main/resources/db/* | services/ledger/db/*) java=true go=true ;;
+    # A shared library tests every service that uses it (ADR-0023).
+    libs/java/*) java=true ;;
     services/ledger/* | services/payments/* | *.gradle.kts | gradle/* | gradle.properties | gradlew*) java=true ;;
     # Every image build uses it.
     .dockerignore) java=true go=true web=true ;;

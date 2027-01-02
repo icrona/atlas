@@ -134,6 +134,7 @@ jobs:
             libs/go/go.sum
             ops/invariant-checker/go.sum
             ops/loadgen/go.sum
+            sim/bank-sim/go.sum
       - name: Check formatting, lint and import boundaries
         run: make lint-go
       - name: Run the tests
@@ -164,7 +165,8 @@ jobs:
         run: npm run build
         working-directory: web
 
-  # Builds the images, starts the Compose stack and checks it from outside and through a browser. It needs no secret.
+  # Builds the images, starts the Compose stack and checks it from outside and through a browser. Then it loads the
+  # ledger and recomputes the invariants. It needs no secret.
   smoke:
     name: smoke
     needs: changes
@@ -173,7 +175,8 @@ jobs:
       needs.changes.outputs.contracts == 'true' || needs.changes.outputs.compose == 'true' ||
       needs.changes.outputs.web == 'true' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The load and the checker at the end build two more images.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,13 +197,19 @@ jobs:
         run: make smoke
       - name: Check the trace of one request
         run: make trace-check
-      - name: Check the ledger's invariants
-        run: make invariants
       - name: Install Chromium for Playwright
         run: npm ci --no-fund && npx playwright install --with-deps chromium
         working-directory: e2e
       - name: Check the console in a browser
         run: make e2e
+      # After smoke and the browser test: both expect a zero bank balance, and this posts money that stays. A short
+      # run, only to give the checker real entries that were posted under contention. The load tool exits non-zero on
+      # a wrong answer or an unexpected status; refusals and shed calls are counted and pass.
+      - name: Post entries with 32 clients
+        run: make load ARGS="--clients 32 --duration 20s --warmup 3s --hot-share 0.5 --replay-share 0.05 --refusal-share 0.05"
+        timeout-minutes: 5
+      - name: Check the ledger's invariants
+        run: make invariants
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

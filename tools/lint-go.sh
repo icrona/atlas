@@ -6,7 +6,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 # shellcheck source=/dev/null
 . "$root/versions.env"
-modules=(ops/invariant-checker ops/loadgen libs/go services/edge-api)
+modules=(ops/invariant-checker ops/loadgen sim/bank-sim libs/go services/edge-api)
 
 # Format and vet, then fetch the modules: the linter runs with no network.
 prepare() {
@@ -117,5 +117,19 @@ mkdir "$copies/go" "$copies/stub"
 refuses go <<'RULES'
 library internaltoken/wrong/wrong.go
 library tracing/wrong/wrong.go
+RULES
+
+# bank-sim is a simple layered program, not a hexagon: api and delivery, then store, then bank.
+mkdir "$copies/bank-sim"
+(
+  cd "$root/sim/bank-sim"
+  cp -R go.mod go.sum .golangci.yml cmd internal "$copies/bank-sim/"
+  cp -R testdata/boundaries/. "$copies/bank-sim/"
+)
+refuses bank-sim <<'RULES'
+bank internal/bank/wrong/wrong.go
+store internal/store/wrong/wrong.go
+delivery internal/delivery/wrong/wrong.go
+api internal/api/wrong/wrong.go
 RULES
 echo "The wrong imports were refused."

@@ -4,6 +4,7 @@ import static dev.atlas.ledger.config.RequiredSettings.require;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import dev.atlas.ledger.adapter.in.grpc.CallsInFlightCap;
 import dev.atlas.ledger.adapter.in.grpc.LedgerGrpcService;
 import dev.atlas.ledger.adapter.in.grpc.TokenInterceptor;
 import dev.atlas.ledger.adapter.in.grpc.TokenVerifier;
@@ -43,6 +44,8 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.grpc.server.GlobalServerInterceptor;
 
@@ -50,10 +53,13 @@ import org.springframework.grpc.server.GlobalServerInterceptor;
 class LedgerConfig {
 
     /** The lowest schema version this build can run against. Raise it with a migration the code depends on. */
-    private static final int LOWEST_SCHEMA_VERSION = 6;
+    private static final int LOWEST_SCHEMA_VERSION = 8;
 
     /** How long a call waits for a connection before it is turned away (architecture, section 7.3). */
     private static final int DEFAULT_CONNECTION_WAIT_MS = 250;
+
+    // Far above what the connections can serve at once, so that it only bounds what can pile up.
+    private static final int DEFAULT_MAX_CALLS_IN_FLIGHT = 100;
 
     // With the readiness connection, ten for one instance (operations view, "Connections").
     private static final int DEFAULT_PLATFORM_CONNECTIONS = 7;
@@ -206,6 +212,18 @@ class LedgerConfig {
             GetTrialBalance getTrialBalance,
             ListAccounts listAccounts) {
         return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance, listAccounts);
+    }
+
+    // First of the interceptors: a call above the cap costs nothing, not even the check of its token.
+    @Bean
+    @GlobalServerInterceptor
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    CallsInFlightCap callsInFlightCap(Environment environment) {
+        return new CallsInFlightCap(maxCallsInFlight(environment));
+    }
+
+    static int maxCallsInFlight(Environment environment) {
+        return environment.getProperty("LEDGER_GRPC_MAX_CALLS_IN_FLIGHT", Integer.class, DEFAULT_MAX_CALLS_IN_FLIGHT);
     }
 
     // Global: it stands in front of every gRPC method this process serves.

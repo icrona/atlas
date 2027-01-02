@@ -28,7 +28,7 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 
 | Profile | Starts | State |
 |---|---|---|
-| `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-migrate`, `edge-api` | Built |
+| `core` | `postgres`, `ledger-migrate`, `ledger`, `edge-migrate`, `edge-api`, `bank-sim` | Built |
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | [The console](../../web/README.md) | Built |
 | `cloud` | LocalStack and the [Terraform apply](../terraform/README.md) | Built. Needs a token. |

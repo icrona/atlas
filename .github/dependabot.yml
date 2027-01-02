@@ -24,6 +24,7 @@ updates:
       - /ops/invariant-checker
       - /ops/loadgen
       - /services/edge-api
+      - /sim/bank-sim
     schedule:
       interval: weekly
     groups:
@@ -47,6 +48,7 @@ updates:
       - /ops/loadgen
       - /services/edge-api
       - /services/ledger
+      - /sim/bank-sim
       - /web
     schedule:
       interval: weekly

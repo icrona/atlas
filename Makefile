@@ -64,11 +64,13 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 	./gradlew test
 
 # The old report goes first, so that the summary is never of an earlier run. --rerun: a run is never taken from a cache.
-pit_report = services/ledger/build/reports/pitest
+pit_reports = services/ledger/build/reports/pitest libs/java/build/reports/pitest
 
-mutation: ## Mutation test the ledger domain (needs JDK $(JDK_VERSION)); fails under 85 %
-	rm -rf $(pit_report)
-	./gradlew :ledger:pitest --rerun; status=$$?; python3 tools/mutation_summary.py $(pit_report)/mutations.xml && exit $$status
+mutation: ## Mutation test the ledger domain and the token rules (needs JDK $(JDK_VERSION)); fails under 85 %
+	rm -rf $(pit_reports)
+	./gradlew --continue :ledger:pitest --rerun :libs-java:pitest --rerun; status=$$?; \
+		for report in $(pit_reports); do python3 tools/mutation_summary.py $$report/mutations.xml || status=1; done; \
+		exit $$status
 
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd libs/go && go test -race ./...
@@ -78,11 +80,14 @@ test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd ops/invariant-checker && go test -race -count=1 ./...
 	# -count=1: a test reads infra/compose/dev.env, outside the module.
 	cd ops/loadgen && go test -race -count=1 ./...
+	# -count=1: a test reads infra/compose/dev.env, outside the module.
+	cd sim/bank-sim && go test -race -count=1 ./...
 
 lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
 lint-java: ## Check Java formatting and architecture rules
-	./gradlew spotlessCheck :ledger:test --tests 'dev.atlas.ledger.architecture.*'
+	./gradlew spotlessCheck :libs-java:test --tests 'dev.atlas.libs.architecture.*' \
+		:ledger:test --tests 'dev.atlas.ledger.architecture.*'
 
 lint-go: generate-go ## Check Go formatting, vet, lint and import boundaries (needs Docker)
 	tools/lint-go.sh
