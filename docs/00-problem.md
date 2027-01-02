@@ -22,7 +22,8 @@ Atlas is a demonstration system. It will move no real money and will talk to a s
 
 The bank:
 
-- issues virtual account numbers (one per payment, so an incoming transfer can be matched to it);
+- accepts transfers to virtual account numbers under a prefix that belongs to Atlas. Atlas gives each payment a number
+  of its own, so an incoming transfer can be matched to it;
 - reports incoming transfers;
 - sends outgoing transfers;
 - produces a daily statement.
