@@ -17,7 +17,8 @@ restore() {
   code=$?
   if [[ $stopped == true ]]; then
     echo "Making sure that every container is healthy again."
-    if ! compose up --detach --no-build --wait --wait-timeout 180; then
+    # Never recreate: a new container would lose the telemetry setting that tools/up.sh gave it.
+    if ! compose up --detach --no-build --no-recreate --wait --wait-timeout 180; then
       echo "The stack could not be restored. See 'make ps' and 'make logs'." >&2
       code=1
     fi

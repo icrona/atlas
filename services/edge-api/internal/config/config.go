@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 )
 
@@ -30,6 +31,8 @@ const (
 	HTTPAddrVar   = "EDGE_API_HTTP_ADDR"
 	OpsAddrVar    = "EDGE_API_OPS_ADDR"
 	LedgerAddrVar = "EDGE_API_LEDGER_ADDR"
+	// OTLPEndpointVar is OpenTelemetry's own name. The exporters read it, and the other OTEL_* variables, themselves.
+	OTLPEndpointVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
 )
 
 // Config is everything edge-api takes from its environment.
@@ -38,6 +41,8 @@ type Config struct {
 	HTTPAddr   string
 	OpsAddr    string
 	LedgerAddr string
+	// OTLPEndpoint is where telemetry goes. Empty means that nothing is exported.
+	OTLPEndpoint string
 }
 
 // Load reads and checks the configuration. The error names every variable that is wrong.
@@ -48,6 +53,8 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:   orDefault(getenv(HTTPAddrVar), ":8080"),
 		OpsAddr:    OpsAddr(getenv),
 		LedgerAddr: getenv(LedgerAddrVar),
+
+		OTLPEndpoint: getenv(OTLPEndpointVar),
 	}
 
 	switch c.Profile {
@@ -68,6 +75,14 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s is required, for example ledger:9090", LedgerAddrVar))
 	} else if host, err := port(c.LedgerAddr); err != nil || host == "" {
 		problems = append(problems, fmt.Errorf("%s is %q: it must be host:port", LedgerAddrVar, c.LedgerAddr))
+	}
+
+	if c.OTLPEndpoint != "" {
+		u, err := url.Parse(c.OTLPEndpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			problems = append(problems, fmt.Errorf("%s is %q: it must be an http or https URL",
+				OTLPEndpointVar, c.OTLPEndpoint))
+		}
 	}
 
 	return c, errors.Join(problems...)

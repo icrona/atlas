@@ -1,0 +1,3 @@
+# Nothing is scraped: the Collector pushes the services' metrics over remote write.
+global:
+  evaluation_interval: 30s

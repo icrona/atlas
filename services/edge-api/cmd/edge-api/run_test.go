@@ -30,11 +30,16 @@ type ledgerServer struct {
 	ledgerv1.UnimplementedLedgerServiceServer
 	gate    chan struct{}
 	arrived chan struct{}
+	// seen, when set, looks at the context of each call.
+	seen func(context.Context)
 }
 
 func (s *ledgerServer) GetBalance(ctx context.Context, req *ledgerv1.GetBalanceRequest) (
 	*ledgerv1.GetBalanceResponse, error,
 ) {
+	if s.seen != nil {
+		s.seen(ctx)
+	}
 	if s.gate != nil {
 		s.arrived <- struct{}{}
 		select {

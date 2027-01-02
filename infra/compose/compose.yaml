@@ -1,8 +1,8 @@
-# The Compose stack. Use it through the Makefile (make up, down, ps, logs, smoke), which goes through
+# The Compose stack. Use it through the Makefile (make up, up-core, down, ps, logs, smoke, trace-check), which goes through
 # tools/compose.sh: it names the project and the two env files. How it works: README.md in this folder.
 name: atlas
 
-# Every container gets these. PostgreSQL and the Atlas services need no Linux capability and never gain one.
+# Every container gets these. None needs a Linux capability, and none gains one.
 x-hardening: &hardening
   read_only: true
   cap_drop: [ALL]
@@ -22,6 +22,17 @@ x-healthcheck: &healthcheck
   retries: 3
   start_period: 120s
   start_interval: 2s
+
+# Telemetry of an Atlas service. The endpoint is empty, and export off, unless tools/up.sh starts "obs" too.
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${ATLAS_OTLP_ENDPOINT-}
+  # The default is 60 seconds, a long wait for someone who has just made a request.
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"
+
+# Started first when "obs" runs, so that the first telemetry is not lost. Without "obs" it is ignored.
+x-after-collector: &after-collector
+  condition: service_started
+  required: false
 
 x-ledger-db-url: &ledger-db-url jdbc:postgresql://postgres:5432/ledger
 
@@ -85,6 +96,8 @@ services:
       LEDGER_DB_URL: *ledger-db-url
       LEDGER_DB_USER: ledger_platform
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+      <<: *telemetry
+      OTEL_SERVICE_NAME: ledger
     tmpfs:
       - /tmp
     ports:
@@ -99,6 +112,7 @@ services:
         condition: service_healthy
       ledger-migrate:
         condition: service_completed_successfully
+      otel-collector: *after-collector
 
   edge-api:
     <<: *service
@@ -111,15 +125,126 @@ services:
     environment:
       ATLAS_PROFILE: ${ATLAS_PROFILE:?}
       EDGE_API_LEDGER_ADDR: ledger:9090
+      <<: *telemetry
+      OTEL_SERVICE_NAME: edge-api
     ports:
       - "127.0.0.1:${ATLAS_EDGE_API_PORT:?}:8080"
       - "127.0.0.1:${ATLAS_EDGE_API_OPS_PORT:?}:8082"
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "/edge-api", "healthcheck"]
-    # No depends_on: edge-api starts and stays ready without the ledger.
+    # It does not depend on the ledger: edge-api starts and stays ready without it.
+    depends_on:
+      otel-collector: *after-collector
 
-  # --- obs: the telemetry stack (Collector, Tempo, Prometheus, Loki, Grafana). Slice 6. No service yet. ---
+  # --- obs: the telemetry stack. Its configuration is in infra/observability/. ---
+  # Memory budget: about 1,000 MB for the five. Only Grafana is reachable from outside the network.
+
+  # No shell in the image, so no health check here: tools/up.sh waits for its health endpoint.
+  otel-collector:
+    <<: *service
+    profiles: [obs]
+    image: ${OTEL_COLLECTOR_IMAGE:?set in versions.env; use make or tools/compose.sh}
+    mem_limit: 128m
+    environment:
+      GOMEMLIMIT: 100MiB
+    volumes:
+      - ../observability/collector/config.yaml:/etc/otelcol/config.yaml:ro
+
+  tempo:
+    <<: *service
+    profiles: [obs]
+    image: ${TEMPO_IMAGE:?}
+    command: ["-config.file=/etc/tempo.yaml"]
+    mem_limit: 192m
+    environment:
+      GOMEMLIMIT: 150MiB
+    volumes:
+      - ../observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempodata:/var/tempo
+    tmpfs:
+      - /tmp
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/tempo", "-health"]
+
+  prometheus:
+    <<: *service
+    profiles: [obs]
+    image: ${PROMETHEUS_IMAGE:?}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      # How the Collector delivers metrics.
+      - --web.enable-remote-write-receiver
+    mem_limit: 192m
+    environment:
+      GOMEMLIMIT: 150MiB
+    volumes:
+      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    tmpfs:
+      - /tmp
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:9090/-/ready"]
+
+  loki:
+    <<: *service
+    profiles: [obs]
+    image: ${LOKI_IMAGE:?}
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    mem_limit: 192m
+    environment:
+      GOMEMLIMIT: 150MiB
+    volumes:
+      - ../observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    tmpfs:
+      - /tmp
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/usr/bin/loki", "-health"]
+
+  grafana:
+    <<: *service
+    profiles: [obs]
+    image: ${GRAFANA_IMAGE:?}
+    mem_limit: 256m
+    environment:
+      GOMEMLIMIT: 200MiB
+      # No login in milestone 1. The identity provider arrives in milestone 3. The port is bound to this machine only.
+      # No account exists: visitors are anonymous viewers, who may explore and may not save.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      # Without this a viewer cannot open Explore, which is how a trace is found while there are no dashboards.
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      # Nothing is fetched from or reported to the internet.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # The image's other data sources are not used, and each would run as a process of its own inside the limit.
+      GF_PLUGINS_DISABLE_PLUGINS: >-
+        cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,
+        grafana-pyroscope-datasource,influxdb,jaeger,mssql,mysql,opentsdb,stackdriver,zipkin
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # No alerts yet.
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${ATLAS_GRAFANA_PORT:?}:3000"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "--fail", "--silent", "--noproxy", "*", "http://127.0.0.1:3000/api/health"]
 
   # --- ui: the console. Slice 7. No service yet. ---
 
@@ -131,3 +256,7 @@ networks:
 
 volumes:
   pgdata:
+  tempodata:
+  promdata:
+  lokidata:
+  grafanadata:

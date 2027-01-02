@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
@@ -34,6 +35,8 @@ func Dial(addr string) (*Ledger, error) {
 	conn, err := grpc.NewClient("dns:///"+addr,
 		// Plaintext inside the network. Internal tokens arrive in milestone 2.
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// A client span for each call, and the trace context in its metadata, so that the ledger continues the trace.
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithConnectParams(grpc.ConnectParams{Backoff: reconnect, MinConnectTimeout: 2 * time.Second}),
 		// One connection stays open, so calls are spread over the instances by the client.
 		grpc.WithDefaultServiceConfig(`{"loadBalancingConfig":[{"round_robin":{}}]}`),

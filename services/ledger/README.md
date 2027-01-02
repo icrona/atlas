@@ -50,6 +50,9 @@ docker build -f services/ledger/Dockerfile -t atlas/ledger .
 
 It runs as a non-root user. The heap is 60% of the container's memory limit.
 
+The image holds the OpenTelemetry Java agent, pinned by version and checksum in the [`Dockerfile`](Dockerfile). [`entrypoint.sh`](entrypoint.sh) attaches it
+to the serving JVM only, and only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `migrate` and `healthcheck` never have it.
+
 ## Database
 
 Two roles, so that the running service cannot change the schema.
@@ -79,6 +82,10 @@ Two roles, so that the running service cannot change the schema.
 | `LEDGER_DB_MIGRATOR_PASSWORD` | Migration step | Its password |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
 | `LEDGER_OPS_PORT` | Service, optional | Default 8081 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Service in the image, optional | Where traces, metrics and logs go (OTLP over HTTP). Empty: no agent, nothing exported |
+
+With the endpoint set, the agent reads OpenTelemetry's other variables too, such as `OTEL_SERVICE_NAME` (`ledger` in
+Compose). It records the gRPC call, the SQL query, the connection pool and the JVM.
 
 A missing required value stops the start and names the variable.
 
@@ -90,4 +97,5 @@ A missing required value stops the start and names the variable.
   - `GET /readyz` answers 200 when the database is reachable, the schema is new enough and the service is not
     stopping. Otherwise 503.
 - On SIGTERM, `/readyz` fails first. Calls in flight have 25 seconds to finish. Then the connection pool closes.
-- Logs are JSON on standard output.
+- Logs are JSON on standard output. With the agent, a line written during a call has `trace_id` and `span_id`, and
+  logs also go over OTLP.

@@ -107,7 +107,7 @@ jobs:
       - name: Run the tests
         run: make test-go
 
-  # Builds the images, starts the Compose stack and checks it from outside. It needs no secret.
+  # Builds the images, starts the Compose stack with telemetry and checks it from outside. It needs no secret.
   smoke:
     name: smoke
     needs: changes
@@ -124,6 +124,8 @@ jobs:
         run: make up
       - name: Check the running stack
         run: make smoke
+      - name: Check the trace of one request
+        run: make trace-check
       - name: Show the containers and their logs
         if: failure()
         run: make ps logs

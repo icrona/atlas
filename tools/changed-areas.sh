@@ -42,7 +42,7 @@ while IFS= read -r path; do
     infra/terraform/*) terraform=true ;;
     e2e/*) e2e=true ;;
     # The smoke job starts the stack. A change to a Dockerfile already runs it, as a Java or Go change.
-    infra/compose/*) compose=true ;;
+    infra/compose/* | infra/observability/*) compose=true ;;
   esac
 done <<<"$changed"
 

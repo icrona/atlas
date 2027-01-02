@@ -8,6 +8,7 @@
 !contracts/proto/
 !services/ledger/build.gradle.kts
 !services/ledger/src/main/
+!services/ledger/entrypoint.sh
 !contracts/buf.gen.yaml
 !contracts/buf.yaml
 !contracts/openapi/

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/google/uuid"
 
@@ -40,7 +41,14 @@ func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Ha
 			},
 		})
 	}
-	return s.recover(mux)
+	// A server span and the request metrics for every request on this port. The operations port has neither.
+	// The route middleware is what puts http.route on the span: only the mux knows which pattern matched.
+	return otelhttp.NewHandler(s.recover(otelhttp.RouteMiddleware(mux)), "edge-api",
+		otelhttp.WithRouteTracking(),
+		// Every caller is outside: the trace starts here. A caller's traceparent is recorded as a link, never used as
+		// the parent, so a caller cannot choose Atlas's trace ids (ADR-0015).
+		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
+	)
 }
 
 // GetDevAccountBalance serves GET /dev/v1/accounts/{accountId}/balance.
