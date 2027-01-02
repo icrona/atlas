@@ -1,6 +1,6 @@
 # Build from the repository root: docker build -f web/Dockerfile -t atlas/console .
 # Node as NODE_VERSION in versions.env.
-FROM node:22.23.1-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS build
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /src/web
 # The package files first, so that a change to the code does not download the packages again.
 COPY web/package.json web/package-lock.json ./
