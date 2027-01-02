@@ -1,10 +1,14 @@
 package dev.atlas.ledger.adapter.out.postgres;
 
+import dev.atlas.ledger.application.KeyTakenException;
+import dev.atlas.ledger.application.LedgerBusyException;
 import dev.atlas.ledger.application.LedgerStoreUnavailableException;
+import dev.atlas.ledger.application.MissingPartitionException;
 import dev.atlas.ledger.application.port.out.AccountRepository;
 import dev.atlas.ledger.application.port.out.LedgerSession;
 import java.sql.SQLException;
 import java.sql.SQLTransientException;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.jooq.DSLContext;
@@ -26,10 +30,7 @@ final class JooqTransactions {
                 return result;
             });
         } catch (DataAccessException e) {
-            if (isUnreachable(e)) {
-                throw new LedgerStoreUnavailableException(e);
-            }
-            throw e;
+            throw translate(e);
         }
     }
 
@@ -43,14 +44,35 @@ final class JooqTransactions {
         };
     }
 
-    // Class 08 is a connection failure, class 57 a server that is stopping or cancelled the statement.
-    private static boolean isUnreachable(DataAccessException e) {
+    /** What a database condition means to a caller (system design, section 3). */
+    static RuntimeException translate(DataAccessException e) {
         var cause = e.getCause(SQLException.class);
         if (cause == null) {
-            return false;
+            return e;
         }
         var state = cause.getSQLState();
-        return cause instanceof SQLTransientException
-                || (state != null && (state.startsWith("08") || state.startsWith("57")));
+        var message = String.valueOf(cause.getMessage());
+        // A lock wait that timed out, a deadlock, a serialisation failure, a statement that was cancelled. This comes
+        // first: a cancelled statement is class 57 too.
+        if (state != null && List.of("55P03", "40P01", "40001", "57014").contains(state)) {
+            return new LedgerBusyException(e);
+        }
+        // Only the two unique keys that stand for an idempotency key. Any other duplicate is a defect.
+        if ("23505".equals(state)
+                && (message.contains("\"entry_answers_pkey\"")
+                        || message.contains("\"accounts_idempotency_key_key\""))) {
+            return new KeyTakenException(e);
+        }
+        // PostgreSQL reports a row with no partition as a check violation, and only the message tells them apart.
+        if ("23514".equals(state) && message.contains("no partition of relation")) {
+            return new MissingPartitionException(e);
+        }
+        // Class 08 is a connection failure, class 57 a server that is stopping. An end that is not clear, at COMMIT
+        // too, is an unknown outcome: the caller repeats with the same key.
+        if (cause instanceof SQLTransientException
+                || (state != null && (state.startsWith("08") || state.startsWith("57")))) {
+            return new LedgerStoreUnavailableException(e);
+        }
+        return e;
     }
 }
