@@ -144,7 +144,7 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 | `tools/` | The scripts behind the `make` targets |
 | [`docs/`](docs/README.md) | The design, the decisions, the spike notes and the milestone briefs |
 | [`ops/`](ops/README.md) | The operations tooling: the invariant checker and the load tool |
-| [`sim/`](sim/README.md) | Empty so far: the simulated bank |
+| [`sim/`](sim/README.md) | The simulated bank |
 
 ## How this project is built
 
