@@ -101,6 +101,22 @@ class JournalEntryTest {
     }
 
     @Test
+    void limitsTheLengthOfAKeyAndABankReference() {
+        var key = "payin:" + "k".repeat(194);
+        var bankReference = "B".repeat(64);
+
+        assertThat(entry(key, EntryKind.PAYIN, bankReference, OptionalLong.empty())
+                        .bankReference())
+                .isEqualTo(bankReference);
+        assertThatThrownBy(() -> new IdempotencyKey(key + "k"))
+                .isInstanceOf(InvalidEntryException.class)
+                .hasMessageContaining("200");
+        assertThatThrownBy(() -> entry(key, EntryKind.PAYIN, bankReference + "B", OptionalLong.empty()))
+                .isInstanceOf(InvalidEntryException.class)
+                .hasMessageContaining("64");
+    }
+
+    @Test
     void aKeyIsItsText() {
         assertThat(new IdempotencyKey("payin:1")).hasToString("payin:1");
         assertThatThrownBy(() -> new IdempotencyKey(null)).isInstanceOf(InvalidEntryException.class);

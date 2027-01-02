@@ -23,6 +23,9 @@ public record JournalEntry(
         Optional<Instant> effectiveAt,
         List<Posting> postings) {
 
+    /** The bank reference is a primary key of {@code bank_movements}. */
+    static final int MAX_BANK_REFERENCE_LENGTH = 64;
+
     public JournalEntry {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(marketplaceId, "marketplaceId");
@@ -33,6 +36,9 @@ public record JournalEntry(
         for (var text : List.of(reference, bankReference, actor, reason)) {
             check(Text.isStorable(text), "Text has a character that cannot be stored");
         }
+        check(
+                bankReference.length() <= MAX_BANK_REFERENCE_LENGTH,
+                "A bank reference is at most " + MAX_BANK_REFERENCE_LENGTH + " characters");
         var prefix = kind.code() + ":";
         check(
                 key.value().startsWith(prefix) && key.value().length() > prefix.length(),
