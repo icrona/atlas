@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # "make pins": lists every pinned container image and download, with its tag, for a person to review. No network.
 # Dependabot sees the Dockerfiles but not versions.env. The exit code is 1 when versions.env and a
-# Dockerfile pin one image differently.
+# Dockerfile pin one image differently, or when the Node, Go or JDK version is not the same everywhere.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,6 +26,8 @@ sed -nE 's/^ARG (OTEL_JAVA_AGENT_VERSION)=(.*)$/  services\/ledger\/Dockerfile  
   services/ledger/Dockerfile
 grep -E '^[A-Z_]+_VERSION=' versions.env | sed 's/^/  versions.env  /'
 
+failed=0
+
 # An image that versions.env and a Dockerfile both name must have the same pin in both.
 drift=$(awk '{ name = $2; sub(/:[^:]*$/, "", name) }
   $1 == "versions.env" { env[name] = $2 "@" $3; next }
@@ -33,5 +35,29 @@ drift=$(awk '{ name = $2; sub(/:[^:]*$/, "", name) }
 if [[ -n $drift ]]; then
   echo >&2
   echo "versions.env and a Dockerfile pin this differently: $drift" >&2
-  exit 1
+  failed=1
 fi
+
+# same <name in versions.env> <file> <sed expression that prints the version written there>
+# A file in which nothing is found fails too, so that a changed format does not pass unnoticed.
+same() {
+  local wanted found
+  wanted=$(sed -n "s/^$1=//p" versions.env)
+  found=$(sed -nE "$3" "$2")
+  # Every line found must be the wanted version.
+  if [[ -z $wanted || -z $found ]] || grep -qvxF -- "$wanted" <<<"$found"; then
+    echo "$2 has '${found//$'\n'/ }' where versions.env has $1=$wanted" >&2
+    failed=1
+  fi
+}
+
+same NODE_VERSION web/.nvmrc 'p'
+same NODE_VERSION e2e/.nvmrc 'p'
+same NODE_VERSION web/Dockerfile 's/^FROM node:([0-9.]+)[-@].*/\1/p'
+same GO_VERSION services/edge-api/go.mod 's/^go ([0-9.]+)$/\1/p'
+same GO_VERSION services/edge-api/Dockerfile 's/^FROM golang:([0-9.]+)[-@].*/\1/p'
+# The Java images are tagged with the full release; versions.env names the major version.
+same JDK_VERSION services/ledger/Dockerfile 's/^FROM eclipse-temurin:([0-9]+)[._-].*/\1/p'
+same JDK_VERSION services/ledger/build.gradle.kts 's/.*JavaLanguageVersion\.of\(([0-9]+)\).*/\1/p'
+
+exit "$failed"

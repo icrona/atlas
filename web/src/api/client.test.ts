@@ -38,6 +38,15 @@ describe('getAccountBalance', () => {
     await expect(get()).rejects.toThrow('The API did not answer as expected (HTTP 502).');
   });
 
+  it.each([{}, { balance: null }, { balance: { amount: '0', currency: 'SGD' } }, { balance: { amount: 0 } }])(
+    'reports a success answer without a usable balance: %j',
+    async (body) => {
+      answer(200, JSON.stringify(body));
+
+      await expect(get()).rejects.toThrow('The API did not answer as expected (HTTP 200).');
+    },
+  );
+
   it('reports an API that cannot be reached', async () => {
     vi.stubGlobal(
       'fetch',

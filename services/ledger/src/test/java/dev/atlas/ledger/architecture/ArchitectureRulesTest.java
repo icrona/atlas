@@ -3,21 +3,38 @@ package dev.atlas.ledger.architecture;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.Test;
 
-/** Proves that the rule fails, using a small service in the test sources that breaks it on purpose. */
+/** Proves that the rules fail, using a small service in the test sources that breaks it on purpose. */
 class ArchitectureRulesTest {
 
     private static final String WRONG = "dev.atlas.ledger.archfixture";
 
     @Test
     void aDomainClassThatImportsAnAdapterFailsTheRule() {
+        assertFails(ArchitectureRules.domainUsesOnlyItselfAndTheJdk(WRONG), "WrongDomainClass", "SomeAdapter");
+    }
+
+    @Test
+    void anApplicationClassThatImportsAnAdapterFailsTheRule() {
+        assertFails(ArchitectureRules.applicationUsesOnlyTheCore(WRONG), "WrongApplicationClass", "SomeAdapter");
+    }
+
+    @Test
+    void anInboundAdapterThatImportsAnOutboundOneFailsTheRule() {
+        assertFails(
+                ArchitectureRules.inboundAdaptersStayOutOfOutboundOnes(WRONG),
+                "WrongInboundAdapter",
+                "SomeOutboundAdapter");
+    }
+
+    private static void assertFails(ArchRule rule, String wrongClass, String imported) {
         var classes = new ClassFileImporter().importPackages(WRONG);
 
-        assertThatThrownBy(() ->
-                        ArchitectureRules.domainUsesOnlyItselfAndTheJdk(WRONG).check(classes))
+        assertThatThrownBy(() -> rule.check(classes))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("WrongDomainClass")
-                .hasMessageContaining("SomeAdapter");
+                .hasMessageContaining(wrongClass)
+                .hasMessageContaining(imported);
     }
 }

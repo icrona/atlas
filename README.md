@@ -4,8 +4,7 @@ Atlas is a wallet and payout platform for marketplaces, with a double-entry ledg
 system: it will move no real money and will talk to a simulated bank.
 
 **Status: design approved. Milestone 1, the walking skeleton, is built. No money moves yet.** A console page shows a
-balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database. One
-piece is left for the repository owner to build: the `X-Trace-Id` response header.
+balance that `edge-api` (Go) reads from `ledger` (Java) over gRPC, with one trace across both and the database.
 
 **Where to go**
 
@@ -129,7 +128,8 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 1. `make pins` lists every pinned image with its tag.
 2. Check each against the publisher's releases. Change the tag and the digest together.
 3. Some versions are written twice (a Dockerfile, `go.mod`, `.nvmrc`, `versions.tf`). Change both.
-   `make pins` fails when `versions.env` and a Dockerfile pin one image differently.
+   `make pins` fails when `versions.env` and a Dockerfile pin one image differently, or when the Node, Go or JDK
+   version is not the same everywhere. CI runs it.
 
 ## Repository map
 
@@ -146,9 +146,12 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 
 ## How this project is built
 
-Claude Code, Anthropic's coding agent, writes Atlas under the direction and review of the repository owner. The owner
-chooses the problem, makes the design decisions, reviews every change and will operate the result.
+Claude Code, Anthropic's coding agent, writes Atlas under the direction of the repository owner. The owner chooses the
+problem, makes the design decisions and will operate the result.
 
+- The owner reviewed and approved the design.
+- From milestone 1 on, a separate Claude reviewer reviews each change, and the change must pass the checks before it is
+  merged. The owner reviews afterwards.
 - Decisions are recorded as ADRs (architecture decision records) in [`docs/adr/`](docs/adr/).
 - Each milestone is built from a written brief in [`docs/handover/`](docs/handover/M1.md).
 - The rules the agent works under are in [`CLAUDE.md`](CLAUDE.md).

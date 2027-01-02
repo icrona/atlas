@@ -10,10 +10,10 @@ What proves each [acceptance test of the brief](M1.md#acceptance-tests), and wha
 | # | Test | What proves it | Where it runs | State |
 |---|---|---|---|---|
 | 1 | Fresh clone, `make up`, console shows `0.00 SGD` | `tools/up.sh` waits for every health check; `e2e/tests/console.spec.ts` reads the balance | Smoke; CI job `smoke`. A fresh clone was also run by hand, without a token | passes. The Collector has no Compose health check: `tools/up.sh` asks its health endpoint instead |
-| 2 | Balance route answers 200 with `X-Trace-Id` | `make smoke`; `TestBalanceWithAnAmountOfZero`, `TestBalanceOverGRPC` | Unit, smoke; CI jobs `go`, `smoke` | passes except the `X-Trace-Id` part (owner-built issue) |
-| 3 | Unknown id 404 with `code` and `trace_id`; malformed id 400 | `make smoke`; `TestErrorsAreProblemBodies`, `TestMalformedAccountIDIsRefusedWithoutCallingTheLedger` | Unit, smoke; CI jobs `go`, `smoke` | passes except the `X-Trace-Id` part (owner-built issue): `trace_id` is present and empty |
+| 2 | Balance route answers 200 with `X-Trace-Id` | `make smoke`; `TestBalanceWithAnAmountOfZero`, `TestBalanceOverGRPC` | Unit, smoke; CI jobs `go`, `smoke` | passes |
+| 3 | Unknown id 404 with `code` and `trace_id`; malformed id 400 | `make smoke`; `TestErrorsAreProblemBodies`, `TestMalformedAccountIDIsRefusedWithoutCallingTheLedger` | Unit, smoke; CI jobs `go`, `smoke` | passes |
 | 4 | `ledger` stopped: 503 or 504 within 4 s | `make smoke`; `TestAStoppedLedgerAnswers503WithinFourSeconds`, `TestASlowLedgerAnswers504WithinFourSeconds` | Integration, smoke; CI jobs `go`, `smoke` | passes |
-| 5 | One trace, found by `X-Trace-Id`, with both services and the SQL query | `make trace-check` | Smoke; CI job `smoke` | passes except the `X-Trace-Id` part (owner-built issue): the trace is found by searching Tempo |
+| 5 | One trace, found by `X-Trace-Id`, with both services and the SQL query | `make trace-check` | Smoke; CI job `smoke` | passes |
 | 6 | PostgreSQL stopped: `/livez` 200 on both, `/readyz` 503 on `ledger` | `make smoke`; `HealthIntegrationTest.livezStaysUpAndReadyzFailsWhenTheDatabaseIsStopped` | Integration, smoke; CI jobs `java`, `smoke` | passes |
 | 7 | A request in flight at the stop signal is answered | `GracefulStopIntegrationTest.aCallInFlightWhenTheServiceStopsStillGetsItsAnswer`; `TestARequestInFlightAtSIGTERMStillGetsItsAnswer` | Integration; CI jobs `java`, `go` | passes |
 | 8 | No route outside `local` and `ci` | `TestDevRouteDoesNotExistOutsideLocalAndCI`, `TestOnlyLocalAndCIHaveDevRoutes` | Unit; CI job `go` | passes |
@@ -37,13 +37,11 @@ What proves each [acceptance test of the brief](M1.md#acceptance-tests), and wha
 ## Also set up in the wrap-up, not yet seen running
 
 - Code scanning (`.github/workflows/codeql.yml`) and dependency updates (`.github/dependabot.yml`) first run on GitHub.
-- The CodeQL actions are named by their major tag. They need a commit pin.
 
 ## Deliberately not in milestone 1
 
 | Not there | Where it arrives |
 |---|---|
-| The `X-Trace-Id` response header, and `trace_id` in error bodies | Owner-built issue, this milestone |
 | Posting, idempotency, journal tables, row-level security | Milestone 2 |
 | Internal tokens, and the one retry of a call | Milestone 2 |
 | Login and roles, the reverse proxy, the two console hosts | Milestone 3 |

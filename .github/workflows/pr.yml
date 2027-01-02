@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# bash, so that every step runs with pipefail: a failure before a pipe is not lost.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -50,7 +55,7 @@ jobs:
       - name: Check Markdown links
         run: make lint-docs
 
-  # actionlint, shellcheck and the .env.example comparison. Any change outside documents and contracts runs it.
+  # actionlint, shellcheck, the .env.example comparison and the version pins. Any change outside documents and contracts runs it.
   repository:
     name: repository
     needs: changes
@@ -68,6 +73,8 @@ jobs:
         run: make lint-ci
       - name: Compare .env.example with the code
         run: make lint-env
+      - name: Compare the versions that are written more than once
+        run: make pins
 
   contracts:
     name: contracts
@@ -102,6 +109,8 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JDK_VERSION }}
           cache: gradle
+      - name: Check the Gradle wrapper jar
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Check formatting and architecture rules
         run: make lint-java
       - name: Run the tests
@@ -266,6 +275,14 @@ jobs:
       - name: Say that the Terraform apply was skipped
         if: needs.terraform-apply.outputs.available == 'false'
         run: echo "Terraform apply skipped, no LocalStack token. It was not checked." >> "$GITHUB_STEP_SUMMARY"
+      # A missing or misspelt value would skip a job, and a skipped job passes.
+      - name: Check that every area was decided
+        env:
+          AREAS: ${{ toJSON(needs.changes.outputs) }}
+        run: |
+          jq -e '. as $areas
+            | ["docs", "java", "go", "web", "contracts", "terraform", "e2e", "compose", "workflows"]
+            | all(. as $name | $areas[$name] == "true" or $areas[$name] == "false")' <<<"$AREAS"
       - name: Check the results of the needed jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
