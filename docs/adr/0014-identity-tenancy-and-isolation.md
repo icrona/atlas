@@ -82,7 +82,8 @@ checks the token's audience.
 **Inside Atlas**
 - Every internal call carries a signed token (JWT, EdDSA) that lives 60 seconds. It names the issuer, the one service
   being called, the actor, the role, and a marketplace id or the scope `platform`. For a console caller the role is
-  one of the five console roles. For a call made with an API key it is `marketplace_api`.
+  one of the five console roles. For a call made with an API key it is `marketplace_api`. A
+  call that a service starts itself carries `service`.
 - Each service that makes calls (`edge-api`, `payments`, `recon`) has its own key pair. The private key is in Secrets
   Manager, for that service only. Public keys are configuration given to every receiver.
 - `ledger` and `webhook-dispatcher` call no other service and hold no signing key.

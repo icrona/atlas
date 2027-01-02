@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.jooq)
     implementation(libs.flyway.core)
     implementation(libs.hikari)
+    implementation(libs.nimbus.jose.jwt)
     implementation(libs.opentelemetry.api)
     runtimeOnly(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
@@ -35,6 +36,7 @@ dependencies {
     testImplementation(libs.assertj)
     testImplementation(libs.archunit)
     testImplementation(libs.jqwik)
+    testImplementation(libs.grpc.services)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.postgresql)
@@ -130,6 +132,10 @@ tasks.test {
     systemProperty("jqwik.database", layout.buildDirectory.file("jqwik-database").get().asFile.path)
     inputs.file("db/init-roles.sh")
     systemProperty("atlas.postgres.image", postgresImage.get())
+    // The tests sign with the committed development keys.
+    val devEnv = rootProject.layout.projectDirectory.file("infra/compose/dev.env").asFile
+    inputs.file(devEnv)
+    systemProperty("atlas.dev.env", devEnv.path)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

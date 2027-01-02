@@ -5,6 +5,8 @@ import static dev.atlas.ledger.config.RequiredSettings.require;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.ledger.adapter.in.grpc.LedgerGrpcService;
+import dev.atlas.ledger.adapter.in.grpc.TokenInterceptor;
+import dev.atlas.ledger.adapter.in.grpc.TokenVerifier;
 import dev.atlas.ledger.adapter.in.ops.OpsServer;
 import dev.atlas.ledger.adapter.out.postgres.ConnectionEviction;
 import dev.atlas.ledger.adapter.out.postgres.JooqPlatformUnitOfWork;
@@ -28,6 +30,7 @@ import dev.atlas.ledger.application.port.out.SchemaVersion;
 import dev.atlas.ledger.application.port.out.TenantUnitOfWork;
 import dev.atlas.ledger.application.port.out.TraceContext;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jooq.SQLDialect;
@@ -39,6 +42,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.Environment;
+import org.springframework.grpc.server.GlobalServerInterceptor;
 
 @Configuration(proxyBeanMethods = false)
 class LedgerConfig {
@@ -47,7 +51,7 @@ class LedgerConfig {
     private static final int LOWEST_SCHEMA_VERSION = 3;
 
     /** How long a call waits for a connection before it is turned away (architecture, section 7.3). */
-    private static final Duration CONNECTION_WAIT = Duration.ofMillis(250);
+    private static final int DEFAULT_CONNECTION_WAIT_MS = 250;
 
     // With the readiness connection, ten for one instance (operations view, "Connections").
     private static final int DEFAULT_PLATFORM_CONNECTIONS = 7;
@@ -62,7 +66,7 @@ class LedgerConfig {
                 require(environment, "LEDGER_DB_USER"),
                 require(environment, "LEDGER_DB_PASSWORD"),
                 platformConnections(environment),
-                CONNECTION_WAIT));
+                connectionWait(environment)));
     }
 
     @Bean(destroyMethod = "close")
@@ -73,7 +77,7 @@ class LedgerConfig {
                 require(environment, "LEDGER_DB_TENANT_USER"),
                 require(environment, "LEDGER_DB_TENANT_PASSWORD"),
                 tenantConnections(environment),
-                CONNECTION_WAIT));
+                connectionWait(environment)));
     }
 
     // Readiness has a connection of its own, so that it does not queue behind posting and take a busy instance out
@@ -87,6 +91,12 @@ class LedgerConfig {
                 require(environment, "LEDGER_DB_PASSWORD"),
                 1,
                 Duration.ofSeconds(2)));
+    }
+
+    // Settable, so that a test that is not about shedding does not depend on how busy its machine is.
+    static Duration connectionWait(Environment environment) {
+        return Duration.ofMillis(
+                environment.getProperty("LEDGER_DB_CONNECTION_WAIT_MS", Integer.class, DEFAULT_CONNECTION_WAIT_MS));
     }
 
     private static int platformConnections(Environment environment) {
@@ -127,13 +137,17 @@ class LedgerConfig {
     PlatformUnitOfWork platformUnitOfWork(
             @Qualifier("platformDataSource") DataSource dataSource, Environment environment) {
         return new JooqPlatformUnitOfWork(
-                DSL.using(dataSource, SQLDialect.POSTGRES), platformConnections(environment), CONNECTION_WAIT);
+                DSL.using(dataSource, SQLDialect.POSTGRES),
+                platformConnections(environment),
+                connectionWait(environment));
     }
 
     @Bean
     TenantUnitOfWork tenantUnitOfWork(@Qualifier("tenantDataSource") DataSource dataSource, Environment environment) {
         return new JooqTenantUnitOfWork(
-                DSL.using(dataSource, SQLDialect.POSTGRES), tenantConnections(environment), CONNECTION_WAIT);
+                DSL.using(dataSource, SQLDialect.POSTGRES),
+                tenantConnections(environment),
+                connectionWait(environment));
     }
 
     @Bean
@@ -184,6 +198,13 @@ class LedgerConfig {
             ListEntries listEntries,
             GetTrialBalance getTrialBalance) {
         return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance);
+    }
+
+    // Global: it stands in front of every gRPC method this process serves.
+    @Bean
+    @GlobalServerInterceptor
+    TokenInterceptor tokenInterceptor(Environment environment) {
+        return new TokenInterceptor(new TokenVerifier(CallerKeys.from(environment), Clock.systemUTC()));
     }
 
     @Bean

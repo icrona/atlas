@@ -68,7 +68,7 @@ final class GrpcFailures {
         };
     }
 
-    private static StatusRuntimeException withCode(Status.Code code, String reason, String detail) {
+    static StatusRuntimeException withCode(Status.Code code, String reason, String detail) {
         return StatusProto.toStatusRuntimeException(com.google.rpc.Status.newBuilder()
                 .setCode(code.value())
                 .setMessage(detail)

@@ -259,14 +259,20 @@ class LeaderJobsIntegrationTest {
                         database, LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD)) {
             var service = new JournalPartitionsService(
                     new JooqPlatformUnitOfWork(DSL.using(jobs, SQLDialect.POSTGRES), 1, Duration.ofSeconds(5)), 3);
+            // Far longer than the job may wait, so that only a wait of the job's own choosing ends in time, however
+            // slow the machine is.
+            try (var settings = jobs.createStatement()) {
+                settings.execute("SET lock_timeout = '60s'");
+                settings.execute("SET statement_timeout = 0");
+            }
             posting.setAutoCommit(false);
             statement.execute("UPDATE ledger.accounts SET version = version WHERE type = 'SUSPENSE'");
             var started = System.nanoTime();
 
             assertThatThrownBy(service::createMissing).isInstanceOf(LedgerBusyException.class);
 
-            // Long before the posting's own two seconds, and with nothing made.
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_500));
+            // Long before the minute this session would otherwise wait, and with nothing made.
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(30));
             assertThat(partitionMonths()).doesNotContain(month);
             // A run with nothing to make takes no lock, so it does not mind the posting.
             new JournalPartitionsService(units(), 2).createMissing();

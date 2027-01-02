@@ -54,7 +54,7 @@ func balance(ledger *Ledger) error {
 func TestTheLedgerIsFoundSoonAfterALongOutage(t *testing.T) {
 	port := startLedger(t)
 	var up atomic.Bool
-	ledger, err := dial("ledger:"+port, func(_ context.Context, host string) ([]string, error) {
+	ledger, err := dial("ledger:"+port, testKey, func(_ context.Context, host string) ([]string, error) {
 		if host != "ledger" || !up.Load() {
 			return nil, errors.New("no such host")
 		}
