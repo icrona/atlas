@@ -1,0 +1,45 @@
+Output of "loadgen bench --clients 1,8 --duration 30s --warmup 30s" for four builds, each on a fresh stack, run in turn.
+speed_before and speed_after: the CPU speed limit of the laptop in percent (pmset -g therm). A "-" means no figure.
+Columns: clients, entries/s, p50 ms, p90 ms, p99 ms, p99.9 ms, max ms, posted, replayed, refused, retried, shed,
+failed, lock wait ms per entry.
+
+== round 1 build "before" speed_before=100
+        1       51.8    19.1    20.0    22.0      48.5    52.0    1554         0        0        0     0       0                 0.0
+        8       80.7    97.7   110.6   152.3     176.5   231.7    2428         0        0        0     0       0                70.3
+errors: 0
+speed_after=78
+== round 1 build "bank row in one round trip" speed_before=70
+        1       54.1    17.5    18.8    25.6     198.7   445.2    1624         0        0        0     0       0                 0.0
+        8       92.7    83.0   144.8   215.7     275.5   280.1    2788         0        0        0     0       0                61.4
+errors: 0
+speed_after=78
+== round 1 build "clock with the lock" speed_before=78
+        1       63.1    15.7    16.5    18.4      47.6    48.9    1893         0        0        0     0       0                 0.0
+        8       93.7    52.2   162.2   563.2     849.4  1257.5    2818         0        0        0     0       0                60.3
+errors: 0
+speed_after=73
+== round 1 build "one statement writes the entry" speed_before=75
+        1       74.4    13.2    14.0    16.1      46.0    52.1    2232         0        0        0     0       0                 0.0
+        8      124.5    63.5    77.2   119.9     146.2   166.8    3744         0        0        0     0       0                   -
+errors: 0
+speed_after=68
+== round 2 build "before" speed_before=73
+        1       58.9    16.7    17.7    20.3      49.5    51.0    1769         0        0        0     0       0                 0.0
+        8       72.6   108.4   122.8   168.3     179.1   180.7    2187         0        0        0     0       0                78.1
+errors: 0
+speed_after=68
+== round 2 build "bank row in one round trip" speed_before=75
+        1       59.9    16.4    17.2    19.9      51.5    56.1    1799         0        0        0     0       0                 0.0
+        8       86.2    80.5   156.8   237.2     304.6   337.9    2592         0        0        0     0       0                65.8
+errors: 0
+speed_after=73
+== round 2 build "clock with the lock" speed_before=68
+        1       61.0    16.1    17.0    20.2      50.6    55.1    1832         0        0        0     0       0                 0.0
+        8       89.6    54.1   153.3   622.1     940.0  1179.6    2695         0        0        0     0       0                63.6
+errors: 0
+speed_after=70
+== round 2 build "one statement writes the entry" speed_before=70
+        1       76.1    12.9    13.6    15.4      52.7    52.9    2284         0        0        0     0       0                 0.0
+        8      135.1    58.5    72.1   110.5     138.6   150.0    4061         0        0        0     0       0                40.8
+errors: 0
+speed_after=73
