@@ -222,7 +222,7 @@ class LedgerPropertiesTest {
                     Caller.marketplace(Caller.PAYMENTS, entry.marketplaceId().orElseThrow()),
                     entry,
                     locked,
-                    new BankNet.Loaded(entry.bankReference(), before),
+                    new BankNet.Loaded(entry.bankReference(), before, isReversed(entry)),
                     Optional.ofNullable(answers.get(entry.key())),
                     stamp);
             if (decision instanceof Decision.Posted posted) {
@@ -235,6 +235,7 @@ class LedgerPropertiesTest {
                             .hasValue(before);
                 }
                 if (entry.kind().isReversal()) {
+                    assertThat(isReversed(entry)).as("reversed before").isFalse();
                     assertThat(posted.bankMovement().orElseThrow().netMinor()).isZero();
                 }
                 posted.accounts().forEach(account -> accounts.put(account.id(), account));
@@ -247,6 +248,13 @@ class LedgerPropertiesTest {
                         .isNull();
             }
             return decision;
+        }
+
+        private boolean isReversed(JournalEntry entry) {
+            return entry.kind().isReversal()
+                    && journal.stream()
+                            .anyMatch(posted -> posted.entry().kind().isReversal()
+                                    && posted.entry().reversesEntryId().equals(entry.reversesEntryId()));
         }
 
         List<Object> state() {

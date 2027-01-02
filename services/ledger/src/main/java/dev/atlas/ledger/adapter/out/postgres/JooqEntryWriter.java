@@ -34,6 +34,10 @@ final class JooqEntryWriter implements EntryWriter {
         writes.add(balances);
         writes.add(name("entry").as(JooqJournalStore.insertEntry(sql, entry, write.hash(), write.traceparent())));
         writes.add(name("lines").as(JooqJournalStore.insertPostings(sql, entry, write.postingIds())));
+        if (entry.kind().isReversal()) {
+            var reversed = entry.reversesEntryId().orElseThrow();
+            writes.add(name("reversed").as(JooqJournalStore.insertReversed(sql, reversed)));
+        }
         var net = write.bankMovement()
                 .map(movement -> name("net").as(JooqBankMovementRepository.updateNet(sql, movement)));
         net.ifPresent(writes::add);

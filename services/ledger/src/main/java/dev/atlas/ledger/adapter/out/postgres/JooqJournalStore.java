@@ -2,6 +2,7 @@ package dev.atlas.ledger.adapter.out.postgres;
 
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.JOURNAL_ENTRIES;
 import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.POSTINGS;
+import static dev.atlas.ledger.adapter.out.postgres.jooq.ledger.Tables.REVERSED_ENTRIES;
 import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.val;
 
@@ -92,6 +93,19 @@ final class JooqJournalStore implements JournalStore {
                         POSTINGS.CURRENCY)
                 .valuesOfRows(rows)
                 .returningResult(POSTINGS.ID);
+    }
+
+    /** Its primary key is what refuses a second reversal, should the lock ever fail to. */
+    static ResultQuery<Record1<UUID>> insertReversed(DSLContext sql, EntryId reversed) {
+        return sql.insertInto(REVERSED_ENTRIES)
+                .set(REVERSED_ENTRIES.ENTRY_ID, reversed.value())
+                .returningResult(REVERSED_ENTRIES.ENTRY_ID);
+    }
+
+    // From its own table: the journal has no index on the pointer, and could only be searched month by month.
+    @Override
+    public boolean isReversed(EntryId id) {
+        return sql.fetchExists(REVERSED_ENTRIES, REVERSED_ENTRIES.ENTRY_ID.eq(id.value()));
     }
 
     @Override

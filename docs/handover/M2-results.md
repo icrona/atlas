@@ -138,18 +138,13 @@ Run on 2027-01-02 on `origin/main`'s code (commit `febcc87`), from an empty stac
 | Nothing pinned the lock order of tables in the single write statement | A test of what a waiting posting holds | `thePostingHoldsNoJournalTableWhileItWaitsForAccounts` | #33 |
 | A very large entry was refused as busy on every retry | At most 100 postings | `anEntryWithTheMostPostingsIsPostedInsideTheStatementTimeout` | #33 |
 
-### Open: a recording can be reversed twice
+### Fixed: a recording could be reversed twice
 
-**Open; to be fixed before bank credits, milestone 3a-1 slice 6.** The design says a reversal can happen once for a bank
-reference. The ledger does not enforce it: it accepts a second one under another key. For one bank reference `R`, it
-accepts this sequence:
+`payin`, `payin-reverse`, `credit-restore`, then a second `payin-reverse` of the first pay-in was accepted. The ledger
+now refuses the last step (`ReversedOnceTest`).
 
-1. `payin:R`, entry A.
-2. `payin-reverse:R`, which points at A and expects a net of 100.
-3. `credit-restore:R`, into `SUSPENSE`.
-4. `payin-reverse:R:again`, which points at A again and expects a net of 100.
-
-The invariant check `reversal-pointer` fails on step 4.
+Still to do: V9's backfill must run again in a later migration, after the old build is gone and before a product flow can
+reach a reversal (milestone 4).
 
 ## Deviations from the brief
 
@@ -189,6 +184,9 @@ The brief was changed in the same pull requests where the code needed it. Agains
 - The Gradle distribution is downloaded during an image build with a 10 s connect timeout and no retry. It timed out
   in local builds.
 - No deadlock counter or alert ([action items](../postmortems/2027-01-02-reversed-lock-order.md#action-items)).
+- Open question, to settle before milestone 4: the recording of a restore can be reversed under a second key, although a
+  reversal can happen once for a bank reference. The review's proposal: a reversal's key must equal
+  `{kind}:{bank reference}`.
 
 ## Deliberately not in milestone 2
 

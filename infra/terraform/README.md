@@ -1,8 +1,8 @@
 # Cloud resources: Terraform on LocalStack
 
-The statements bucket and its queue, two KMS keys and one secret, on [LocalStack](https://docs.localstack.cloud/), a
-local emulator of AWS ([ADR-0013](../../docs/adr/0013-cloud-edges-on-localstack-with-terraform.md)). No service uses
-them yet.
+The statements bucket and its queue, three KMS keys and three secrets, on [LocalStack](https://docs.localstack.cloud/), a
+local emulator of AWS ([ADR-0013](../../docs/adr/0013-cloud-edges-on-localstack-with-terraform.md)). `edge-api` reads
+the ones of `edge.tf` when its store is on; the Compose stack does not switch that on yet.
 
 > **The key material and the secret value in this folder are development values, public on purpose.** Anyone can read
 > them and decrypt what they protect. Never use them for anything real.
@@ -35,6 +35,7 @@ Docker with the Compose plugin, `make`, and a free LocalStack token of your own
 | `kms.tf` | Keys `alias/atlas-statements` and `alias/atlas-secrets` |
 | `statements.tf` | Bucket `atlas-statements`: default encryption under its key, public access blocked, versioning. Queue `atlas-statements` and its dead-letter queue (after 3 receives). The notification from the bucket to the queue, and the queue policy that allows it. |
 | `secrets.tf` | Secret `atlas/bank/statement-signing-secret`, encrypted under its key |
+| `edge.tf` | Key `alias/atlas-api-secrets`. Secrets `atlas/edge-api/token-signing-key` and `atlas/bank/api-signing-secret` |
 
 Every resource that can carry tags has `project`, `environment` and `managed-by`, from the provider's default tags.
 

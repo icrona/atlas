@@ -20,7 +20,8 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
+
+	"github.com/icrona/atlas/libs/go/tracing"
 )
 
 const serviceName = "edge-api"
@@ -32,7 +33,7 @@ const serviceName = "edge-api"
 // get trace ids, because every response carries one. With export on,
 // the exporters read their address and options from the standard OTEL_* variables.
 func Start(ctx context.Context, export bool, stdout slog.Handler) (*slog.Logger, func(context.Context) error, error) {
-	local := withTraceIDs{stdout}
+	local := tracing.LogHandler(stdout)
 	if !export {
 		// No exporter: the spans make the ids and are then dropped.
 		otel.SetTracerProvider(sdktrace.NewTracerProvider())
@@ -97,24 +98,4 @@ func together(ctx context.Context, shutdowns ...func(context.Context) error) err
 	}
 	done.Wait()
 	return errors.Join(errs...)
-}
-
-// withTraceIDs adds the ids of the current span to a log line. edge-api does not group log attributes; in a group
-// the ids would move into it.
-type withTraceIDs struct{ slog.Handler }
-
-func (h withTraceIDs) Handle(ctx context.Context, r slog.Record) error {
-	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
-		r = r.Clone()
-		r.AddAttrs(slog.String("trace_id", span.TraceID().String()), slog.String("span_id", span.SpanID().String()))
-	}
-	return h.Handler.Handle(ctx, r)
-}
-
-func (h withTraceIDs) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return withTraceIDs{h.Handler.WithAttrs(attrs)}
-}
-
-func (h withTraceIDs) WithGroup(name string) slog.Handler {
-	return withTraceIDs{h.Handler.WithGroup(name)}
 }

@@ -28,7 +28,7 @@ A service gets its telemetry endpoint from `make up`. If Compose recreates `ledg
 
 | Profile | Starts | State |
 |---|---|---|
-| `core` | `postgres`, `ledger-migrate`, `ledger`, `payments-migrate`, `payments`, `edge-api` | Built |
+| `core` | `postgres`, `ledger-migrate`, `ledger`, `payments-migrate`, `payments`, `edge-migrate`, `edge-api`, `bank-sim` | Built |
 | `obs` | [The telemetry stack](../observability/README.md) | Built |
 | `ui` | [The console](../../web/README.md) | Built |
 | `cloud` | LocalStack and the [Terraform apply](../terraform/README.md) | Built. Needs a token. |
@@ -40,14 +40,16 @@ without a LocalStack token for now: it says whether it started `cloud`. `make up
 
 ## Start order
 
-1. `postgres` starts. On an empty volume it creates the databases `ledger` and `payments`, each with its four roles. A
-   volume from before `payments` has no second database: run `make down` first.
-2. `ledger-migrate` applies the migrations under the migrator role, and exits.
-3. `ledger` starts only after the migration succeeded.
-4. `payments-migrate`, then `payments`, which does not wait for the ledger.
-5. `edge-api` waits for nothing. Without the ledger its route answers 503 or 504.
+1. `postgres` starts. On an empty volume it creates the databases `ledger`, `payments` and `edge`, each with its roles.
+2. `ledger-migrate`, `payments-migrate` and `edge-migrate` apply the migrations under the migrator roles, and exit.
+3. `ledger` starts only after its migration succeeded.
+4. `payments` starts after `payments-migrate`. It does not wait for the ledger.
+5. `edge-api` starts after `edge-migrate`. It does not wait for the ledger: without it its route answers 503 or 504.
 6. `console` waits for nothing. Without `edge-api` the page shows an error.
 7. With `cloud`, after the rest is healthy: `localstack` starts, then `terraform-apply` applies, checks and exits.
+
+**A volume from before `edge` or `payments` existed.** The role scripts run only on an empty volume, so a migration fails on an
+older one. Run `make down` once, then `make up`.
 
 ## Ports
 

@@ -8,6 +8,12 @@ import org.junit.jupiter.api.Test;
 
 class LedgerConfigTest {
 
+    // A reversal needs the table of V9. An instance that was ready without it would fail every one.
+    @Test
+    void theLowestSchemaVersionIsTheOneWithTheReversedEntries() {
+        assertThat(LedgerConfig.LOWEST_SCHEMA_VERSION).isEqualTo(9);
+    }
+
     // The architecture, section 7.3.
     @Test
     void aCallWaits250MillisecondsForAConnectionUnlessSetOtherwise() {
