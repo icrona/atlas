@@ -31,6 +31,8 @@ import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
 import dev.atlas.ledger.domain.TrialBalance;
+import io.grpc.Context;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.Currency;
 import java.util.Optional;
@@ -162,6 +164,15 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
     // Two steps, so that only what is wrong with the request is blamed on the caller: an IllegalArgumentException
     // from the second step is a defect.
     private static <C, R> void answer(String method, StreamObserver<R> response, Supplier<C> read, Function<C, R> act) {
+        // Work whose caller has given up is not started (architecture, section 7.3). Nothing is cancelled once it has
+        // started: a deadline never cuts a commit short.
+        var deadline = Context.current().getDeadline();
+        if (deadline != null && deadline.isExpired()) {
+            response.onError(Status.DEADLINE_EXCEEDED
+                    .withDescription("The deadline passed before the work began")
+                    .asRuntimeException());
+            return;
+        }
         C command;
         try {
             command = read.get();

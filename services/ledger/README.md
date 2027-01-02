@@ -5,10 +5,10 @@ The only service that records money. It answers five gRPC methods of `atlas.ledg
 
 | Method | Does |
 |---|---|
-| `OpenAccount` | Opens an account in SGD, once for each key. A repeat with another body answers `ALREADY_EXISTS`. |
+| `OpenAccount` | Opens an account of a marketplace in SGD, once for each key. A repeat with another body answers `ALREADY_EXISTS`. The platform's accounts come from migrations only. |
 | `PostEntry` | Posts one journal entry, the only way a balance changes ([how](../../docs/04-system-design.md#3-how-an-entry-is-posted)). |
 | `GetBalance` | One account and its balance. |
-| `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. Can filter by account. |
+| `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. With an account filter, paging on from the last id misses nothing. Without it, the listing is best effort. |
 | `TrialBalance` | All balances added up by normal side, and the difference. |
 
 Failures carry a detail code in a `google.rpc.ErrorInfo`
@@ -16,6 +16,8 @@ Failures carry a detail code in a `google.rpc.ErrorInfo`
 
 - A reversed entry that is not in the journal answers `NOT_FOUND`.
 - A month with no partition, and a database that cannot be reached, answer `UNAVAILABLE`.
+- No database connection within 250 ms answers `RESOURCE_EXHAUSTED`, which callers do not retry.
+- A call whose deadline has passed answers `DEADLINE_EXCEEDED` and does nothing.
 
 The first migration creates the `accounts` table and three platform accounts. Later ones create the journal, the stored
 answers, the bank movements and the outbox, with their privileges. Posting writes one outbox row for each entry. The
@@ -36,7 +38,9 @@ rows stay unpublished.
   ascending id order, then the bank reference.
 - A stored answer is returned after `confirmed_at` is written and committed.
 - Too little money is stored as the key's answer. No other refusal is stored, and none leaves a row behind.
-- Entry, account, posting and event ids are UUID version 7. The clock that makes them is injected.
+- Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is read after
+  the locks are held.
+- A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
 
 ## Layout
 
@@ -99,7 +103,9 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `ledger_checker` | The invariant checker | Read |
 
 - No runtime role can update or delete a journal row, or change the schema.
-- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`.
+- The service has one connection pool for `ledger_tenant` and one for `ledger_platform`, and a single connection of
+  `ledger_platform` for readiness.
+- Every connection is read committed, which the locking relies on.
 - [`db/init-roles.sh`](db/init-roles.sh) creates the database and the four roles. A PostgreSQL superuser runs it once.
   It fits in `/docker-entrypoint-initdb.d` of the official image, and reads `LEDGER_DB_MIGRATOR_PASSWORD`,
   `LEDGER_DB_PASSWORD`, `LEDGER_DB_TENANT_PASSWORD` and `LEDGER_DB_CHECKER_PASSWORD`.
@@ -141,6 +147,8 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | `LEDGER_DB_TENANT_PASSWORD` | Service | Its password |
 | `LEDGER_DB_MIGRATOR_USER` | Migration step | `ledger_migrator` |
 | `LEDGER_DB_MIGRATOR_PASSWORD` | Migration step | Its password |
+| `LEDGER_DB_POOL_SIZE` | Service, optional | Connections of `ledger_platform`. Default 7 |
+| `LEDGER_DB_TENANT_POOL_SIZE` | Service, optional | Connections of `ledger_tenant`. Default 2 |
 | `LEDGER_GRPC_PORT` | Service, optional | Default 9090 |
 | `LEDGER_OPS_PORT` | Service, optional | Default 8081 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Service in the image, optional | Where traces, metrics and logs go (OTLP over HTTP). Empty: no agent, nothing exported |

@@ -34,7 +34,9 @@ service LedgerService {
   // can have an id below one already returned.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
 
-  // The sum of all debits and of all credits of the journal.
+  // Computed from the stored balances: those of debit-normal accounts added up as debits, the others as credits. The
+  // difference shows an entry that does not balance and a balance that drifted from its postings. Drifts that cancel
+  // out do not show: the invariant checker finds those, by recomputing from the postings.
   rpc TrialBalance(TrialBalanceRequest) returns (TrialBalanceResponse);
 }
 
