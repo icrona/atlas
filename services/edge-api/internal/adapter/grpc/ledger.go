@@ -120,6 +120,9 @@ func translate(err error) error {
 		kind = app.ErrUnavailable
 	case codes.DeadlineExceeded:
 		kind = app.ErrDeadlineExceeded
+	case codes.ResourceExhausted:
+		// The ledger shed the call before doing any work. It is not retried: a retry would add to the load.
+		kind = app.ErrOverloaded
 	default:
 		return fmt.Errorf("ledger: %w", err)
 	}

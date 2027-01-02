@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/icrona/atlas/services/edge-api/internal/app"
@@ -80,6 +81,7 @@ func TestErrorsAreProblemBodies(t *testing.T) {
 		"refused argument":   {app.ErrInvalidArgument, 400, "VALIDATION_FAILED"},
 		"deadline":           {app.ErrDeadlineExceeded, 504, "DEADLINE_EXCEEDED"},
 		"ledger unreachable": {app.ErrUnavailable, 503, "UNAVAILABLE"},
+		"ledger overloaded":  {app.ErrOverloaded, 503, "OVERLOADED"},
 		"anything else":      {errors.New("a secret detail"), 500, "INTERNAL"},
 	}
 	for name, tc := range cases {
@@ -182,5 +184,26 @@ func TestOps(t *testing.T) {
 	stopping = true
 	if status("/livez") != 200 || status("/readyz") != 503 {
 		t.Fatal("a stopping instance is live and not ready")
+	}
+}
+
+// Milestone 3a-1, slice 1. The contract fixes these routes and nothing serves them yet (oapi-codegen.yaml). Until then
+// they are unknown paths: no stub answers for them.
+func TestM3a1Slice1RoutesOfTheContractThatAreNotServedYetAreNotFound(t *testing.T) {
+	handler := NewAPI(app.NewBalances(&fakeLedger{}), true, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	for _, route := range []string{
+		"POST /v1/sellers", "GET /v1/sellers", "GET /v1/sellers/" + accountID,
+		"GET /v1/sellers/" + accountID + "/balances",
+		"POST /v1/payments", "GET /v1/payments", "GET /v1/payments/" + accountID,
+		"POST /v1/payments/" + accountID + "/release",
+		"POST /bank/v1/credit-notifications",
+	} {
+		method, target, _ := strings.Cut(route, " ")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequestWithContext(context.Background(), method, target, nil))
+
+		if res.Code != http.StatusNotFound || body(t, res)["code"] != "NOT_FOUND" {
+			t.Errorf("%s: %d %s", route, res.Code, res.Body)
+		}
 	}
 }

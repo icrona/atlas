@@ -39,6 +39,8 @@ class AllowListTest {
                         "edge-api GetBalance marketplace",
                         "edge-api ListEntries platform",
                         "edge-api ListEntries marketplace",
+                        "edge-api ListAccounts platform",
+                        "edge-api ListAccounts marketplace",
                         "edge-api TrialBalance platform",
                         "payments PostEntry platform",
                         "payments PostEntry marketplace",

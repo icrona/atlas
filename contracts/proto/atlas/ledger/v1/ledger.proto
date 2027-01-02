@@ -38,6 +38,15 @@ service LedgerService {
   // difference shows an entry that does not balance and a balance that drifted from its postings. Drifts that cancel
   // out do not show: the invariant checker finds those, by recomputing from the postings.
   rpc TrialBalance(TrialBalanceRequest) returns (TrialBalanceResponse);
+
+  // Accounts with their balances, in the order of their ids, a page at a time. A caller of one marketplace sees that
+  // marketplace's accounts only: an owner of another gives an empty page, not an error.
+  // All accounts of one page are read in one statement, so from one snapshot: with the seller as the owner, one call
+  // reads both balances of a wallet as of one moment.
+  // Paging is on the account id: next_cursor is the last id of the page. Each page has its own snapshot. An account
+  // opened while a reader pages can have an id below one already returned, and is then missed.
+  // A malformed cursor, an unknown type or a limit below zero answers INVALID_ARGUMENT.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
 }
 
 // An amount of money.
@@ -179,4 +188,35 @@ message TrialBalanceResponse {
   Money total_credits = 2;
   // Total debits less total credits. Zero in a correct ledger.
   Money difference = 3;
+}
+
+message ListAccountsRequest {
+  // Only accounts of this owner, for example a seller id. Empty: no filter.
+  string owner_ref = 1;
+  // Only accounts of this type, for example SELLER_PENDING. Empty: no filter.
+  string type = 2;
+  // The largest number of accounts wanted. Zero: 50. The server answers with at most 200.
+  int32 limit = 3;
+  // The next_cursor of the page before. Empty for the first page.
+  string cursor = 4;
+}
+
+// An account and its balance.
+message Account {
+  // A UUID.
+  string id = 1;
+  // A UUID. Empty for a platform account.
+  string marketplace_id = 2;
+  // An account type of the glossary.
+  string type = 3;
+  // Empty when the account was opened with none.
+  string owner_ref = 4;
+  // On the type's normal side.
+  Money balance = 5;
+}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+  // Empty when there is no further page.
+  string next_cursor = 2;
 }

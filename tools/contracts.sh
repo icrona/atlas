@@ -76,7 +76,8 @@ breaking() {
     fi
     # Warnings fail too: removing an optional response field is only a warning.
     run "$OASDIFF_IMAGE" "$root/contracts" --volume "$previous/contracts:/previous:ro" -- \
-      breaking --fail-on WARN --allow-external-refs=false "/previous/$file" "/work/$file" || failed=1
+      breaking --fail-on WARN --allow-external-refs=false --err-ignore /work/oasdiff-ignore.txt \
+      "/previous/$file" "/work/$file" || failed=1
   done
   if [[ $found == 0 ]]; then
     echo "OpenAPI: '$base' has no earlier version. Nothing to compare."

@@ -12,6 +12,9 @@ import (
 // retryAfterSeconds matches the longest wait before the ledger client reconnects.
 const retryAfterSeconds = "2"
 
+// overloadedRetryAfterSeconds is short: load is shed per call, and the next one may well get through.
+const overloadedRetryAfterSeconds = "1"
+
 // traceHeader is the response header with the trace id of the request.
 const traceHeader = "X-Trace-Id"
 
@@ -55,7 +58,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, code api.E
 
 // writeInvalidAccountID answers VALIDATION_FAILED, which also lists the fields that do not fit.
 func writeInvalidAccountID(w http.ResponseWriter, r *http.Request) {
-	problem := newProblem(r, http.StatusBadRequest, api.VALIDATIONFAILED, "The request does not fit the contract.")
+	problem := newProblem(r, http.StatusBadRequest, api.ErrorCodeVALIDATIONFAILED, "The request does not fit the contract.")
 	problem.Errors = &[]struct {
 		Field   string `json:"field"`
 		Problem string `json:"problem"`

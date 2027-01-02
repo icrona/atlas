@@ -3,6 +3,8 @@ package dev.atlas.ledger.adapter.in.grpc;
 import dev.atlas.contracts.ledger.v1.GetBalanceRequest;
 import dev.atlas.contracts.ledger.v1.GetBalanceResponse;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
+import dev.atlas.contracts.ledger.v1.ListAccountsRequest;
+import dev.atlas.contracts.ledger.v1.ListAccountsResponse;
 import dev.atlas.contracts.ledger.v1.ListEntriesRequest;
 import dev.atlas.contracts.ledger.v1.ListEntriesResponse;
 import dev.atlas.contracts.ledger.v1.OpenAccountRequest;
@@ -14,9 +16,11 @@ import dev.atlas.contracts.ledger.v1.RefusalReason;
 import dev.atlas.contracts.ledger.v1.TrialBalanceRequest;
 import dev.atlas.contracts.ledger.v1.TrialBalanceResponse;
 import dev.atlas.ledger.adapter.contract.EntryMessages;
+import dev.atlas.ledger.application.AccountPage;
 import dev.atlas.ledger.application.EntryPage;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.ListAccounts;
 import dev.atlas.ledger.application.ListEntries;
 import dev.atlas.ledger.application.OpenAccount;
 import dev.atlas.ledger.application.PostEntry;
@@ -30,6 +34,7 @@ import dev.atlas.ledger.domain.EntryId;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.MarketplaceId;
 import dev.atlas.ledger.domain.Money;
+import dev.atlas.ledger.domain.Owner;
 import dev.atlas.ledger.domain.TrialBalance;
 import io.grpc.Context;
 import io.grpc.Status;
@@ -50,12 +55,16 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
     private final ListEntries listEntries;
     private final GetTrialBalance getTrialBalance;
 
+    private final ListAccounts listAccounts;
+
     public LedgerGrpcService(
             GetBalance getBalance,
             OpenAccount openAccount,
             PostEntry postEntry,
             ListEntries listEntries,
-            GetTrialBalance getTrialBalance) {
+            GetTrialBalance getTrialBalance,
+            ListAccounts listAccounts) {
+        this.listAccounts = listAccounts;
         this.postEntry = postEntry;
         this.listEntries = listEntries;
         this.getTrialBalance = getTrialBalance;
@@ -121,6 +130,46 @@ public final class LedgerGrpcService extends LedgerServiceGrpc.LedgerServiceImpl
     @Override
     public void trialBalance(TrialBalanceRequest request, StreamObserver<TrialBalanceResponse> response) {
         answer("TrialBalance", response, () -> request, ignored -> toResponse(getTrialBalance.trialBalance(caller())));
+    }
+
+    @Override
+    public void listAccounts(ListAccountsRequest request, StreamObserver<ListAccountsResponse> response) {
+        record Query(Optional<String> ownerRef, Optional<AccountType> type, Optional<AccountId> cursor) {}
+        answer(
+                "ListAccounts",
+                response,
+                () -> new Query(
+                        optional(request.getOwnerRef()).map(LedgerGrpcService::storable),
+                        optional(request.getType()).map(AccountType::valueOf),
+                        optional(request.getCursor()).map(AccountId::parse)),
+                query -> toResponse(listAccounts.list(
+                        caller(), query.ownerRef(), query.type(), request.getLimit(), query.cursor())));
+    }
+
+    // The database cannot compare a NUL, and the failure would read as a defect of the ledger.
+    private static String storable(String ownerRef) {
+        if (ownerRef.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Text has a character that cannot be stored");
+        }
+        return ownerRef;
+    }
+
+    private static ListAccountsResponse toResponse(AccountPage page) {
+        var response = ListAccountsResponse.newBuilder()
+                .setNextCursor(page.nextCursor().map(AccountId::toString).orElse(""));
+        for (var listed : page.accounts()) {
+            var account = listed.account();
+            var marketplaceId = account.owner() instanceof Owner.Marketplace owner
+                    ? owner.id().toString()
+                    : "";
+            response.addAccounts(dev.atlas.contracts.ledger.v1.Account.newBuilder()
+                    .setId(account.id().toString())
+                    .setMarketplaceId(marketplaceId)
+                    .setType(account.type().name())
+                    .setOwnerRef(listed.ownerRef())
+                    .setBalance(toMessage(account.balance())));
+        }
+        return response.build();
     }
 
     private static ListEntriesResponse toResponse(EntryPage page) {

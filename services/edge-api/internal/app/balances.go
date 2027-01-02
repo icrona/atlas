@@ -18,6 +18,7 @@ var (
 	ErrInvalidArgument  = errors.New("invalid argument")
 	ErrUnavailable      = errors.New("unavailable")
 	ErrDeadlineExceeded = errors.New("deadline exceeded")
+	ErrOverloaded       = errors.New("overloaded")
 )
 
 // Ledger is the port to the ledger service.

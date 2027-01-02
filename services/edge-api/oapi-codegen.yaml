@@ -4,3 +4,22 @@ generate:
   models: true
   std-http-server: true
 output: internal/gen/api/api.gen.go
+compatibility:
+  # Several schemas have a list of codes, and some values are the same. A constant carries the name of its type, so that
+  # a new list renames none.
+  always-prefix-enum-values: true
+output-options:
+  # The problem and its codes stay generated while no served route names them.
+  skip-prune: true
+  # Routes that the contract fixes and edge-api does not serve yet. Their paths answer NOT_FOUND like any unknown path:
+  # no stub answers for them. To serve one, remove its line. The build then fails until the server implements it.
+  exclude-operation-ids:
+    - createSeller
+    - listSellers
+    - getSeller
+    - getSellerBalances
+    - createPayment
+    - listPayments
+    - getPayment
+    - releasePayment
+    - notifyBankCredit

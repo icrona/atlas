@@ -1,8 +1,10 @@
 package dev.atlas.ledger.application.port.out;
 
+import dev.atlas.ledger.application.ListedAccount;
 import dev.atlas.ledger.domain.Account;
 import dev.atlas.ledger.domain.AccountId;
 import dev.atlas.ledger.domain.AccountOpening;
+import dev.atlas.ledger.domain.AccountType;
 import dev.atlas.ledger.domain.IdempotencyKey;
 import dev.atlas.ledger.domain.TrialBalance;
 import java.time.Instant;
@@ -14,6 +16,13 @@ import java.util.Optional;
 public interface AccountRepository {
 
     Optional<Account> findById(AccountId id);
+
+    /**
+     * At most {@code limit} accounts with an id above {@code after}, in id order, with their owners. They are read in
+     * one statement.
+     */
+    List<ListedAccount> findPage(
+            Optional<String> ownerRef, Optional<AccountType> type, Optional<AccountId> after, int limit);
 
     /**
      * Locks the accounts until the transaction ends, in the order given, which is ascending id order. Returns those that

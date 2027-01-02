@@ -5,6 +5,9 @@ The front door of Atlas. In milestone 1 it serves one route and calls one servic
 `GET /dev/v1/accounts/{accountId}/balance` ([the contract](../../contracts/openapi/edge-api.yaml)) reads a balance
 from [`ledger`](../ledger/README.md) over gRPC.
 
+The contract also fixes the `/v1` routes and `/bank/v1/credit-notifications`. They are not served yet and answer 404.
+`oapi-codegen.yaml` lists them under `exclude-operation-ids`. Removing a line makes the build ask for the handler.
+
 - The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
 - The call to `ledger` has a deadline of 3 seconds.
 - A call that `ledger` answers "unavailable" is tried once more, after a random wait below 100 ms, within the same
@@ -23,6 +26,7 @@ from [`ledger`](../ledger/README.md) over gRPC.
 | Unknown account, or unknown path or method | 404 | `NOT_FOUND` |
 | A defect | 500 | `INTERNAL` |
 | `ledger` cannot be reached | 503, with `Retry-After` | `UNAVAILABLE` |
+| `ledger` shed the call | 503, with `Retry-After` of 1 second. Not retried. | `OVERLOADED` |
 | `ledger` did not answer in time | 504 | `DEADLINE_EXCEEDED` |
 | The caller hung up first | 499, for the metrics only | None |
 

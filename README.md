@@ -156,7 +156,7 @@ provider. It does not see [`versions.env`](versions.env). The images and tool ve
 |---|---|
 | [`services/`](services/README.md) | `edge-api` (Go) and `ledger` (Java, the ledger core) |
 | [`web/`](web/README.md) | The React console, one page |
-| [`contracts/`](contracts/README.md) | protobuf and OpenAPI files |
+| [`contracts/`](contracts/README.md) | protobuf (`ledger` and `payments`, calls and events) and OpenAPI files |
 | [`e2e/`](e2e/README.md) | The Playwright test |
 | [`infra/`](infra/README.md) | Docker Compose, Terraform and the telemetry configuration |
 | `tools/` | The scripts behind the `make` targets |

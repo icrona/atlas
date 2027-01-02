@@ -16,6 +16,8 @@ import dev.atlas.ledger.adapter.out.telemetry.OpenTelemetryTraceContext;
 import dev.atlas.ledger.application.GetBalance;
 import dev.atlas.ledger.application.GetBalanceService;
 import dev.atlas.ledger.application.GetTrialBalance;
+import dev.atlas.ledger.application.ListAccounts;
+import dev.atlas.ledger.application.ListAccountsService;
 import dev.atlas.ledger.application.ListEntries;
 import dev.atlas.ledger.application.ListEntriesService;
 import dev.atlas.ledger.application.OpenAccount;
@@ -166,6 +168,11 @@ class LedgerConfig {
     }
 
     @Bean
+    ListAccounts listAccounts(PlatformUnitOfWork platform, TenantUnitOfWork tenant) {
+        return new ListAccountsService(platform, tenant);
+    }
+
+    @Bean
     GetTrialBalance getTrialBalance(PlatformUnitOfWork units) {
         return new TrialBalanceService(units);
     }
@@ -196,8 +203,9 @@ class LedgerConfig {
             OpenAccount openAccount,
             PostEntry postEntry,
             ListEntries listEntries,
-            GetTrialBalance getTrialBalance) {
-        return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance);
+            GetTrialBalance getTrialBalance,
+            ListAccounts listAccounts) {
+        return new LedgerGrpcService(getBalance, openAccount, postEntry, listEntries, getTrialBalance, listAccounts);
     }
 
     // Global: it stands in front of every gRPC method this process serves.

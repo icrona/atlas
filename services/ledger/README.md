@@ -1,6 +1,6 @@
 # ledger
 
-The only service that records money. It answers five gRPC methods of `atlas.ledger.v1.LedgerService`
+The only service that records money. It answers six gRPC methods of `atlas.ledger.v1.LedgerService`
 ([the contract](../../contracts/proto/atlas/ledger/v1/ledger.proto)):
 
 | Method | Does |
@@ -9,6 +9,7 @@ The only service that records money. It answers five gRPC methods of `atlas.ledg
 | `PostEntry` | Posts one journal entry, the only way a balance changes ([how](../../docs/04-system-design.md#3-how-an-entry-is-posted)). |
 | `GetBalance` | One account and its balance. |
 | `ListEntries` | Entries in id order, 50 to a page unless asked, at most 200. With an account filter, paging on from the last id misses nothing, also when the database's clock steps back. Without it, the listing is best effort. |
+| `ListAccounts` | Accounts with their balances in id order, filtered by owner and type, 50 to a page unless asked, at most 200. One page is one snapshot. |
 | `TrialBalance` | All balances added up by normal side, and the difference. |
 
 Failures carry a detail code in a `google.rpc.ErrorInfo`
@@ -51,7 +52,7 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 | Caller | Methods | Scope |
 |---|---|---|
 | `payments` | `PostEntry`, `OpenAccount` | A marketplace, or `platform` |
-| `edge-api` | `GetBalance`, `ListEntries` | A marketplace (any role of the design), or `platform` (an `ops_` role) |
+| `edge-api` | `GetBalance`, `ListAccounts`, `ListEntries` | A marketplace (any role of the design), or `platform` (an `ops_` role) |
 | `edge-api` | `TrialBalance` | `platform` (an `ops_` role) |
 | `recon` | `GetBalance` of `SUSPENSE`, `ListEntries` of `BANK_SAFEGUARDING` | `platform` |
 

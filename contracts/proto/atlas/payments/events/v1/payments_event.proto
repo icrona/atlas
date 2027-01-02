@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package atlas.payments.events.v1;
+
+import "atlas/ledger/v1/ledger.proto";
+import "atlas/payments/v1/payments.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/icrona/atlas/contracts/gen/go/atlas/payments/events/v1;paymentseventsv1";
+option java_multiple_files = true;
+option java_outer_classname = "PaymentsEventProto";
+option java_package = "dev.atlas.contracts.payments.events.v1";
+
+// One event of payments, on the topic payments.events.v1. The key of the message is the payment id, or the bank
+// reference for a bank credit's events.
+//
+// The headers atlas-event-id and atlas-event-type carry the id and the name of the event's message, for example
+// "PaymentHeld", so that a consumer can skip an event without decoding it.
+//
+// No event carries an account number, not even its last digits. Delivery is at least once. New types and fields can
+// appear.
+message PaymentsEvent {
+  // A UUID.
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  // A UUID. Empty for an unmatched credit.
+  string marketplace_id = 3;
+  // Grows with each state change and each event of the aggregate. A consumer that keeps state ignores an older one.
+  int64 aggregate_version = 4;
+  oneof event {
+    PaymentCreated payment_created = 5;
+    PaymentHeld payment_held = 6;
+    PaymentReleased payment_released = 7;
+    PaymentExpired payment_expired = 8;
+    BankCreditUnmatched bank_credit_unmatched = 9;
+    BankCreditClosed bank_credit_closed = 10;
+    BankCreditContradicted bank_credit_contradicted = 11;
+  }
+}
+
+// A payment as it was when the event was made: the resource a read returns, without its virtual account and timeline.
+message PaymentSnapshot {
+  // A UUID.
+  string payment_id = 1;
+  // A UUID.
+  string seller_id = 2;
+  string order_reference = 3;
+  atlas.ledger.v1.Money amount = 4;
+  atlas.ledger.v1.Money fee = 5;
+  atlas.payments.v1.PaymentState state = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+// A payment was created. It awaits its money.
+message PaymentCreated {
+  PaymentSnapshot payment = 1;
+}
+
+// The payment's money is held, by a matched credit or an assigned one.
+message PaymentHeld {
+  PaymentSnapshot payment = 1;
+  // The credit that pays it.
+  string bank_reference = 2;
+}
+
+// The payment was released to the seller.
+message PaymentReleased {
+  PaymentSnapshot payment = 1;
+}
+
+// The expiry passed with no matching credit.
+message PaymentExpired {
+  PaymentSnapshot payment = 1;
+}
+
+// A credit entered UNMATCHED: its money is in suspense. It opens an attention item.
+message BankCreditUnmatched {
+  string bank_reference = 1;
+  atlas.ledger.v1.Money amount = 2;
+  google.protobuf.Timestamp value_at = 3;
+}
+
+// A credit left UNMATCHED. It closes the attention item of that reference.
+message BankCreditClosed {
+  string bank_reference = 1;
+  // The state the credit went to.
+  atlas.payments.v1.BankCreditState state = 2;
+  // A UUID. Set when the credit was matched to a payment.
+  string payment_id = 3;
+}
+
+// The bank sent a known reference again with another amount or virtual account. The first record stands. Published once
+// for a reference.
+message BankCreditContradicted {
+  string bank_reference = 1;
+  // The amount of the record that stands.
+  atlas.ledger.v1.Money recorded_amount = 2;
+  // The amount of the repeat that differed.
+  atlas.ledger.v1.Money repeated_amount = 3;
+  bool virtual_account_differs = 4;
+}
