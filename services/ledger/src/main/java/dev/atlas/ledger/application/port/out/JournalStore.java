@@ -11,6 +11,9 @@ public interface JournalStore {
 
     Optional<RecordedEntry> findById(EntryId id);
 
+    /** Whether a reversal of this entry has been posted. */
+    boolean isReversed(EntryId id);
+
     /** At most {@code limit} entries with an id above {@code after}, in id order. */
     List<RecordedEntry> findPage(Optional<AccountId> accountId, Optional<EntryId> after, int limit);
 }

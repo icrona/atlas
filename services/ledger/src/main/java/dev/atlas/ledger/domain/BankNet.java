@@ -13,8 +13,12 @@ public sealed interface BankNet {
 
     record NotLoaded() implements BankNet {}
 
-    /** The net of the reference. Zero when there is no row. */
-    record Loaded(String bankReference, long netMinor) implements BankNet {
+    /**
+     * The net of the reference. Zero when there is no row. {@code reversedBefore} says whether the entry that a reversal
+     * points at has been reversed before. It is read under the same lock as the net, so it cannot change before the
+     * commit. False for an entry that is not a reversal.
+     */
+    record Loaded(String bankReference, long netMinor, boolean reversedBefore) implements BankNet {
         public Loaded {
             Objects.requireNonNull(bankReference, "bankReference");
         }

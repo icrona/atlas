@@ -103,7 +103,7 @@ public final class PostEntryService implements PostEntry {
 
     // The pointer is what ties a correction to the money it takes back. Without these three, a marketplace could undo
     // another's pay-in out of its own seller's balance, or under another bank reference. Whether the entry was already
-    // reversed needs no check: the net of the bank reference covers that.
+    // reversed is not asked here: that answer counts only under the lock on the bank reference.
     private static void checkReversed(LedgerSession session, JournalEntry entry, EntryId id) {
         var reversed = session.journal()
                 .findById(id)
@@ -155,7 +155,12 @@ public final class PostEntryService implements PostEntry {
             return BankNet.NOT_LOADED;
         }
         var reference = entry.bankReference();
-        return new BankNet.Loaded(reference, session.bankMovements().lockNet(reference));
+        long net = session.bankMovements().lockNet(reference);
+        // Read after the lock. Every reversal of one entry carries that entry's bank reference, so a second one waits
+        // here until the first has committed, and then sees it.
+        boolean reversedBefore = entry.kind().isReversal()
+                && session.journal().isReversed(entry.reversesEntryId().orElseThrow());
+        return new BankNet.Loaded(reference, net, reversedBefore);
     }
 
     private PostResult write(LedgerSession session, Decision.Posted posted, Optional<String> traceparent) {
