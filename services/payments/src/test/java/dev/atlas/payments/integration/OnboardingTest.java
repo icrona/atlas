@@ -123,7 +123,7 @@ class OnboardingTest {
         "RESOURCE_EXHAUSTED, RESOURCE_EXHAUSTED, OVERLOADED",
         "PERMISSION_DENIED, INTERNAL,",
         "ALREADY_EXISTS, INTERNAL,",
-        "INTERNAL, INTERNAL,"
+        "INTERNAL, UNAVAILABLE,"
     })
     void slice4_aFailureOfTheLedgerIsTriedOnceAndStoresNothing(
             Status.Code fromLedger, Status.Code toCaller, String reason) {
@@ -192,9 +192,23 @@ class OnboardingTest {
     }
 
     @Test
+    void slice4_aSellerOfAnUnregisteredMarketplaceIsRefusedBeforeTheLedger() {
+        var id = UUID.randomUUID();
+
+        assertFails(
+                () -> harness.asMarketplace(UUID.randomUUID()).registerSeller(seller(id)),
+                Status.Code.FAILED_PRECONDITION,
+                "INVALID_STATE");
+
+        assertThat(harness.ledger.calls).isEmpty();
+        assertThat(walletOf(id)).isNull();
+    }
+
+    @Test
     void slice4_aSellerGetsTwoAccountsInTheNameOfTheTokensMarketplace() {
         var shop = UUID.randomUUID();
         var id = UUID.randomUUID();
+        register(shop);
 
         harness.asMarketplace(shop).registerSeller(seller(id));
 
@@ -230,6 +244,8 @@ class OnboardingTest {
         var shop = UUID.randomUUID();
         var other = UUID.randomUUID();
         var id = UUID.randomUUID();
+        register(shop);
+        register(other);
         harness.asMarketplace(shop).registerSeller(seller(id));
         var stored = walletOf(id);
 
@@ -243,7 +259,10 @@ class OnboardingTest {
     void slice4_aWalletOfAnotherMarketplaceIsNotTakenOverEvenWhenTheLedgerAllowsIt() {
         var id = UUID.randomUUID();
         var other = UUID.randomUUID();
-        harness.asMarketplace(UUID.randomUUID()).registerSeller(seller(id));
+        var shop = UUID.randomUUID();
+        register(shop);
+        register(other);
+        harness.asMarketplace(shop).registerSeller(seller(id));
         var stored = walletOf(id);
         try (var forgetful = new FakeLedger();
                 var payments = PaymentsUnderTest.serve(harness.database, forgetful, java.util.List.of())) {
@@ -271,6 +290,11 @@ class OnboardingTest {
                         .getPayment(dev.atlas.contracts.payments.v1.GetPaymentRequest.getDefaultInstance()),
                 Status.Code.UNIMPLEMENTED,
                 null);
+    }
+
+    private static void register(UUID shop) {
+        harness.asOperator().registerMarketplace(marketplace(shop, 1, 1));
+        harness.ledger.calls.clear();
     }
 
     private static String feeRule(UUID shop) {

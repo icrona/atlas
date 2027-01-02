@@ -26,6 +26,7 @@ import org.testcontainers.utility.DockerImageName;
 class RelayWiringTest {
 
     private static final String TOPIC = "payments.events.v1";
+    private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
     @Test
     void slice4_withNoKafkaAddressTheRelayIsOff() {
@@ -56,6 +57,8 @@ class RelayWiringTest {
                 assertThat(record.key()).isEqualTo("the-key");
                 assertThat(header(record, "atlas-event-id")).isEqualTo(id.toString());
                 assertThat(header(record, "atlas-event-type")).isEqualTo("PaymentCreated");
+                // The trace that wrote the row goes on to the consumers.
+                assertThat(header(record, "traceparent")).isEqualTo(TRACEPARENT);
                 var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
                 while (harness.query("SELECT published_at FROM payments.outbox") == null) {
                     assertThat(System.nanoTime()).as("the row was marked").isLessThan(deadline);
@@ -74,7 +77,8 @@ class RelayWiringTest {
         try (var connection = harness.connect(PaymentsUnderTest.PLATFORM, PaymentsUnderTest.PLATFORM_PASSWORD);
                 var statement = connection.createStatement()) {
             statement.execute("INSERT INTO payments.outbox (event_id, event_type, event_key, aggregate_version,"
-                    + " payload) VALUES ('" + id + "', 'PaymentCreated', 'the-key', 1, '\\x01')");
+                    + " payload, trace_context) VALUES ('" + id + "', 'PaymentCreated', 'the-key', 1, '\\x01', '"
+                    + TRACEPARENT + "')");
         }
     }
 

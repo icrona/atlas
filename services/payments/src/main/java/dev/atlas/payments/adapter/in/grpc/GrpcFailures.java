@@ -44,6 +44,8 @@ final class GrpcFailures {
                 switch (refused.reason()) {
                     case NOT_FOUND -> withCode(Status.Code.NOT_FOUND, "NOT_FOUND", refused.getMessage());
                     case FORBIDDEN -> withCode(Status.Code.PERMISSION_DENIED, "FORBIDDEN", refused.getMessage());
+                    case INVALID_STATE ->
+                        withCode(Status.Code.FAILED_PRECONDITION, "INVALID_STATE", refused.getMessage());
                 };
             case LedgerException ledger -> ledger(method, ledger);
             case PaymentsBusyException busy -> {
@@ -75,16 +77,15 @@ final class GrpcFailures {
             return Status.INTERNAL.withDescription("Internal error").asRuntimeException();
         }
         log.warn("{} got no account from the ledger: {}", method, failure.getMessage());
-        return switch (failure.outcome()) {
-            case OVERLOADED ->
-                withCode(Status.Code.RESOURCE_EXHAUSTED, "OVERLOADED", "The ledger has too many calls in flight");
-            case DEADLINE_PASSED ->
-                Status.DEADLINE_EXCEEDED
-                        .withDescription("The ledger did not answer in time")
-                        .asRuntimeException();
-            default ->
-                Status.UNAVAILABLE.withDescription("The ledger gave no answer").asRuntimeException();
-        };
+        if (failure.outcome() == LedgerException.Outcome.OVERLOADED) {
+            return withCode(Status.Code.RESOURCE_EXHAUSTED, "OVERLOADED", "The ledger has too many calls in flight");
+        }
+        if (failure.deadlinePassed()) {
+            return Status.DEADLINE_EXCEEDED
+                    .withDescription("The ledger did not answer in time")
+                    .asRuntimeException();
+        }
+        return Status.UNAVAILABLE.withDescription("The ledger gave no answer").asRuntimeException();
     }
 
     static StatusRuntimeException withCode(Status.Code code, String reason, String detail) {

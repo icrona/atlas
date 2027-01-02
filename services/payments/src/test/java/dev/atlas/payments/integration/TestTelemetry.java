@@ -45,6 +45,19 @@ final class TestTelemetry {
                 .sum();
     }
 
+    /** The counts of a counter by method and status, as "method status". */
+    Map<String, Long> answers(String name) {
+        var values = new HashMap<String, Long>();
+        reader.collectAllMetrics().stream()
+                .filter(metric -> metric.getName().equals(name))
+                .flatMap(metric -> metric.getLongSumData().getPoints().stream())
+                .forEach(point -> values.put(
+                        point.getAttributes().get(AttributeKey.stringKey("method")) + " "
+                                + point.getAttributes().get(AttributeKey.stringKey("status")),
+                        point.getValue()));
+        return values;
+    }
+
     private static String label(LongPointData point) {
         return point.getAttributes().asMap().values().stream()
                 .map(Object::toString)

@@ -24,6 +24,7 @@ final class ArchitectureRules {
                 inboundAdaptersStayOutOfOutboundOnes(root),
                 inboundAdaptersStayAwayFromTheStore(root),
                 inboundAdaptersStayApart(root),
+                outboundAdaptersStayApart(root),
                 outboundAdaptersStayOutOfInboundOnes(root),
                 nothingButConfigUsesConfig(root),
                 noFloatingPointFields(root),
@@ -102,6 +103,11 @@ final class ArchitectureRules {
     // gRPC, the operations port and the scheduler each drive the application on their own.
     static ArchRule inboundAdaptersStayApart(String root) {
         return slices().matching(root + ".adapter.in.(*)..").should().notDependOnEachOther();
+    }
+
+    // The database and another service are each reached through their own port.
+    static ArchRule outboundAdaptersStayApart(String root) {
+        return slices().matching(root + ".adapter.out.(*)..").should().notDependOnEachOther();
     }
 
     private static ArchRule outboundAdaptersStayOutOfInboundOnes(String root) {

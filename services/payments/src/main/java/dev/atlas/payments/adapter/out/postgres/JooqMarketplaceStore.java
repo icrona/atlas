@@ -28,6 +28,11 @@ final class JooqMarketplaceStore implements MarketplaceStore {
                 == 1;
     }
 
+    @Override
+    public boolean registered(MarketplaceId marketplaceId) {
+        return sql.fetchExists(MARKETPLACE_ACCOUNTS, MARKETPLACE_ACCOUNTS.MARKETPLACE_ID.eq(marketplaceId.value()));
+    }
+
     // Both rows in one transaction, so a marketplace has its accounts exactly when it has its fee rule. Two calls at
     // once get the same accounts from the ledger, and the first fee rule stays.
     @Override

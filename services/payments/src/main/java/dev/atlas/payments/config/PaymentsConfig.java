@@ -24,11 +24,14 @@ import dev.atlas.payments.application.port.out.Ledger;
 import dev.atlas.payments.application.port.out.PlatformUnitOfWork;
 import dev.atlas.payments.application.port.out.SchemaVersion;
 import dev.atlas.payments.application.port.out.TenantUnitOfWork;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.OpenTelemetry;
 import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationListener;
@@ -158,9 +161,11 @@ class PaymentsConfig {
     }
 
     @Bean(destroyMethod = "close")
-    GrpcLedger ledger(Environment environment) {
+    GrpcLedger ledger(Environment environment, ObjectProvider<OpenTelemetry> telemetry) {
         var signer = new InternalTokenSigner("payments", CallerKeys.signingKey(environment), Clock.systemUTC());
-        return new GrpcLedger(require(environment, "PAYMENTS_LEDGER_ADDR"), signer, LEDGER_DEADLINE);
+        // The Java agent, when it is attached, answers for the global instance.
+        var meter = telemetry.getIfAvailable(GlobalOpenTelemetry::get).getMeter("dev.atlas.payments");
+        return new GrpcLedger(require(environment, "PAYMENTS_LEDGER_ADDR"), signer, LEDGER_DEADLINE, meter);
     }
 
     @Bean

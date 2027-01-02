@@ -37,14 +37,18 @@ import java.util.function.Consumer;
  */
 final class FakeLedger implements AutoCloseable {
 
-    /** One call as it arrived. {@code deadline} is what was left of it, or null without one. */
-    record Call(OpenAccountRequest request, InternalClaims claims, Duration deadline) {}
+    /** One call as it arrived. {@code deadline} is what was left of it; it and {@code traceparent} may be null. */
+    record Call(OpenAccountRequest request, InternalClaims claims, Duration deadline, String traceparent) {}
 
     private record Opened(OpenAccountRequest request, String accountId) {}
 
     private static final Context.Key<InternalClaims> CLAIMS = Context.key("claims");
     private static final Metadata.Key<String> AUTHORIZATION =
             Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
+
+    private static final Context.Key<String> TRACE = Context.key("traceparent");
+    private static final Metadata.Key<String> TRACEPARENT =
+            Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER);
 
     final List<Call> calls = new CopyOnWriteArrayList<>();
     private final Map<String, Opened> accounts = new ConcurrentHashMap<>();
@@ -68,7 +72,9 @@ final class FakeLedger implements AutoCloseable {
                 try {
                     var header = headers.get(AUTHORIZATION);
                     var claims = verifier.verify(header == null ? "" : header.substring("Bearer ".length()));
-                    return Contexts.interceptCall(Context.current().withValue(CLAIMS, claims), call, headers, next);
+                    var context =
+                            Context.current().withValue(CLAIMS, claims).withValue(TRACE, headers.get(TRACEPARENT));
+                    return Contexts.interceptCall(context, call, headers, next);
                 } catch (TokenRefusedException e) {
                     call.close(Status.UNAUTHENTICATED, new Metadata());
                     return new ServerCall.Listener<>() {};
@@ -117,7 +123,7 @@ final class FakeLedger implements AutoCloseable {
             var deadline = Optional.ofNullable(Context.current().getDeadline())
                     .map(d -> Duration.ofNanos(d.timeRemaining(TimeUnit.NANOSECONDS)))
                     .orElse(null);
-            var call = new Call(request, CLAIMS.get(), deadline);
+            var call = new Call(request, CLAIMS.get(), deadline, TRACE.get());
             calls.add(call);
             try {
                 before.accept(call);

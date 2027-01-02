@@ -28,6 +28,10 @@ public final class RegisterSellerService implements RegisterSeller {
         if (units.execute(marketplaceId, session -> session.sellerWallets().confirm(sellerId))) {
             return;
         }
+        // The marketplace is ACTIVE once its accounts are stored (system design, S0). Sellers are refused until then.
+        if (!units.execute(marketplaceId, session -> session.marketplaces().registered(marketplaceId))) {
+            throw new RequestRefusedException(Reason.INVALID_STATE, "The marketplace is not registered");
+        }
         var wallet = new SellerWallet(
                 sellerId,
                 marketplaceId,

@@ -7,7 +7,8 @@ public final class RequestRefusedException extends RuntimeException {
 
     public enum Reason {
         NOT_FOUND,
-        FORBIDDEN
+        FORBIDDEN,
+        INVALID_STATE
     }
 
     private final Reason reason;
