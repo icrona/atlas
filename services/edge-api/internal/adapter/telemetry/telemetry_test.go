@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -45,5 +47,19 @@ func TestALogLineOutsideARequestHasNoIDs(t *testing.T) {
 
 	if bytes.Contains(out.Bytes(), []byte("trace_id")) {
 		t.Errorf("got %s", out.String())
+	}
+}
+
+// Every response carries a trace id, also when nothing is exported.
+func TestWithExportOffSpansStillHaveTraceIDs(t *testing.T) {
+	if _, _, err := Start(context.Background(), false, slog.NewJSONHandler(io.Discard, nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, span := otel.Tracer("test").Start(context.Background(), "request")
+	defer span.End()
+
+	if !span.SpanContext().IsValid() {
+		t.Error("no trace id")
 	}
 }

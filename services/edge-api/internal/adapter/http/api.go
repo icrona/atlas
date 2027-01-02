@@ -43,7 +43,7 @@ func NewAPI(balances *app.Balances, devRoutes bool, logger *slog.Logger) http.Ha
 	}
 	// A server span and the request metrics for every request on this port. The operations port has neither.
 	// The route middleware is what puts http.route on the span: only the mux knows which pattern matched.
-	return otelhttp.NewHandler(s.recover(otelhttp.RouteMiddleware(mux)), "edge-api",
+	return otelhttp.NewHandler(withTraceHeader(s.recover(otelhttp.RouteMiddleware(mux))), "edge-api",
 		otelhttp.WithRouteTracking(),
 		// Every caller is outside: the trace starts here. A caller's traceparent is recorded as a link, never used as
 		// the parent, so a caller cannot choose Atlas's trace ids (ADR-0015).

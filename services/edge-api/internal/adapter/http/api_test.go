@@ -103,7 +103,7 @@ func TestErrorsAreProblemBodies(t *testing.T) {
 			delete(got, "detail")
 			want := map[string]any{
 				"type": "about:blank", "title": http.StatusText(tc.status), "status": float64(tc.status),
-				"instance": path, "code": tc.code, "trace_id": "",
+				"instance": path, "code": tc.code, "trace_id": res.Header().Get("X-Trace-Id"),
 			}
 			if tc.code == "VALIDATION_FAILED" {
 				want["errors"] = []any{map[string]any{"field": "accountId", "problem": "must be a UUID"}}

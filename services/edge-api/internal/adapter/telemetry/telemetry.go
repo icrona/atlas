@@ -27,11 +27,14 @@ const serviceName = "edge-api"
 // Start returns the service's logger and the function that sends what is still buffered. The logger writes to
 // stdout, with trace_id and span_id on a line written during a request.
 //
-// With export off nothing is sent and nothing is tried, so edge-api runs quietly without a Collector. With export on,
+// With export off nothing is sent and nothing is tried, so edge-api runs quietly without a Collector. Requests still
+// get trace ids, because every response carries one. With export on,
 // the exporters read their address and options from the standard OTEL_* variables.
 func Start(ctx context.Context, export bool, stdout slog.Handler) (*slog.Logger, func(context.Context) error, error) {
 	local := withTraceIDs{stdout}
 	if !export {
+		// No exporter: the spans make the ids and are then dropped.
+		otel.SetTracerProvider(sdktrace.NewTracerProvider())
 		return slog.New(local), func(context.Context) error { return nil }, nil
 	}
 

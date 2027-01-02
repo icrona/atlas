@@ -36,11 +36,13 @@ fail() {
   exit 1
 }
 
-# get <url> sets $status and $seconds, and leaves the body in $work/body. A request with no answer has status 000.
+# get <url> sets $status and $seconds, and leaves the body in $work/body and the headers in $work/headers. A request
+# with no answer has status 000.
 get() {
   local out
   : >"$work/body"
-  out=$(curl --silent --noproxy '*' --max-time 10 --output "$work/body" \
+  : >"$work/headers"
+  out=$(curl --silent --noproxy '*' --max-time 10 --output "$work/body" --dump-header "$work/headers" \
     --write-out '%{http_code} %{time_total}' "$1") || true
   status=${out% *}
   seconds=${out#* }
@@ -58,6 +60,12 @@ await() {
     ((SECONDS < deadline)) || fail "$1 did not answer $2 within $3 seconds; last answer $status"
     sleep 1
   done
+}
+
+# trace_header sets $trace_id to the X-Trace-Id of the last answer, and fails unless it is 32 hex digits.
+trace_header() {
+  trace_id=$(tr -d '\r' <"$work/headers" | awk -F': *' 'tolower($1) == "x-trace-id" { print $2 }')
+  [[ $trace_id =~ ^[0-9a-f]{32}$ ]] || fail "X-Trace-Id is '$trace_id', not 32 hex digits"
 }
 
 # check_json <python expression about "body">
@@ -85,13 +93,14 @@ echo "Test 2: the balance of the bank safeguarding account"
 expect "$route/$account/balance" 200 "balance"
 check_json "body == {'account_id': '$account', 'type': 'BANK_SAFEGUARDING',
   'balance': {'amount': 0, 'currency': 'SGD'}}"
-echo "PASS: 200 and the expected body"
-echo "NOTE: the X-Trace-Id header check is pending. The header is left for the repository owner to build."
+trace_header
+echo "PASS: 200, the expected body and X-Trace-Id $trace_id"
 
 echo "Test 3: unknown and malformed ids"
 expect "$route/$unknown/balance" 404 "unknown id"
-check_json "body['code'] == 'NOT_FOUND' and 'trace_id' in body"
-echo "PASS: unknown id answers 404 NOT_FOUND (trace_id is present, and empty until the header and telemetry)"
+trace_header
+check_json "body['code'] == 'NOT_FOUND' and body['trace_id'] == '$trace_id'"
+echo "PASS: unknown id answers 404 NOT_FOUND, and its trace_id equals X-Trace-Id"
 expect "$route/not-a-uuid/balance" 400 "malformed id"
 check_json "body['code'] == 'VALIDATION_FAILED'"
 echo "PASS: malformed id answers 400 VALIDATION_FAILED"

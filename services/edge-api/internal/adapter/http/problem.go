@@ -4,17 +4,36 @@ import (
 	"context"
 	"net/http"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/icrona/atlas/services/edge-api/internal/gen/api"
 )
 
 // retryAfterSeconds matches the longest wait before the ledger client reconnects.
 const retryAfterSeconds = "2"
 
-// traceID is the id that error bodies carry. It is empty for now: the X-Trace-Id header and the real id arrive
-// with the owner's issue (milestone 1, "Built by the owner") and with telemetry (slice 6).
-// The span context is now available from the request context (go.opentelemetry.io/otel/trace).
-func traceID(context.Context) string {
-	return ""
+// traceHeader is the response header with the trace id of the request.
+const traceHeader = "X-Trace-Id"
+
+// traceID is the id of the request's trace: 32 lower-case hex digits. The response header and error bodies carry it.
+// It is empty only when there is no span, which is when no tracer provider is set.
+func traceID(ctx context.Context) string {
+	span := trace.SpanContextFromContext(ctx)
+	if !span.HasTraceID() {
+		return ""
+	}
+	return span.TraceID().String()
+}
+
+// withTraceHeader sets X-Trace-Id before the answer is written. It goes inside the handler that starts the server
+// span.
+func withTraceHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id := traceID(r.Context()); id != "" {
+			w.Header().Set(traceHeader, id)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func newProblem(r *http.Request, status int, code api.ErrorCode, detail string) api.Problem {
