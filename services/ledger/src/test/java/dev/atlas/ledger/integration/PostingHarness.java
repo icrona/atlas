@@ -3,6 +3,7 @@ package dev.atlas.ledger.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.rpc.ErrorInfo;
+import com.zaxxer.hikari.HikariDataSource;
 import dev.atlas.contracts.ledger.v1.Entry;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc;
 import dev.atlas.contracts.ledger.v1.LedgerServiceGrpc.LedgerServiceBlockingStub;
@@ -64,11 +65,28 @@ final class PostingHarness implements AutoCloseable {
             context.registerBean(TraceparentInterceptor.class);
         };
         ledger = LedgerUnderTest.serve(database, List.of("--LEDGER_DB_POOL_SIZE=" + connections), beans);
+        awaitAFullPool();
         channel = LedgerUnderTest.channel(ledger);
         var headers = new Metadata();
         headers.put(TraceparentInterceptor.HEADER, TRACEPARENT);
         stub = LedgerServiceGrpc.newBlockingStub(channel)
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+    }
+
+    // The pool opens its connections after the start. On a slow machine, calls that arrive together before it is full
+    // are turned away.
+    private void awaitAFullPool() {
+        var pool = ledger.getBean("platformDataSource", HikariDataSource.class);
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (pool.getHikariPoolMXBean().getTotalConnections() < pool.getMaximumPoolSize()) {
+            assertThat(System.nanoTime()).as("the pool filled in time").isLessThan(deadline);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     // More connections than any test has threads, so that the calls of a concurrency test meet in the database and
