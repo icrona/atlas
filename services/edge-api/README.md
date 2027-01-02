@@ -59,7 +59,9 @@ may read and may not command.
 | Signature missing, unreadable, wrong or older or newer than five minutes; key unknown or revoked | 401 | `INVALID_SIGNATURE` |
 | `Idempotency-Key` or `Bank-Message-Id` with other characters than letters, digits, `-` and `_`, or over 64 | 400 | `VALIDATION_FAILED` |
 | A command of a suspended marketplace | 403 | `MARKETPLACE_SUSPENDED` |
-| KMS or the database cannot be reached | 503, with `Retry-After` | `UNAVAILABLE` |
+| KMS or the database cannot be reached, or a row stays locked past `lock_timeout` | 503, with `Retry-After` | `UNAVAILABLE` |
+| The request's three seconds passed | 504 | `DEADLINE_EXCEEDED` |
+| The caller hung up | 499, for the metrics only | None |
 | Every database connection is taken | 503, with `Retry-After` | `OVERLOADED` |
 
 **Logs.** A refusal is logged with its reason, the method, the path without its query, and the key id when it has the
@@ -69,14 +71,28 @@ form of one. A secret, a signature, a body and an idempotency key are never logg
 |---|---|---|
 | `EDGE_API_DB_URL` | Off | `postgres://host:port/edge`, without a password |
 | `EDGE_API_DB_USER` | `edge_app` | The runtime role |
-| `EDGE_API_DB_PASSWORD` | None | Its password |
-| `EDGE_API_DB_POOL_SIZE` | 8 | Connections of one instance |
+| `EDGE_API_DB_PASSWORD` | None | Its password. Outside `local` and `ci` it may not be empty or a committed one. |
+| `EDGE_API_DB_POOL_SIZE` | 8 | Connections of one instance, beside one for readiness |
 | `EDGE_API_KMS_KEY_ID` | `alias/atlas-api-secrets` | The KMS key of the API secrets |
 | `EDGE_API_TOKEN_KEY_SECRET_ID` | `atlas/edge-api/token-signing-key` | The token key, in Secrets Manager |
-| `EDGE_API_BANK_SECRET_ID` | `atlas/bank/api-signing-secret` | The bank's secret, in Secrets Manager |
+| `EDGE_API_BANK_SECRET_ID` | `atlas/bank/api-signing-secret` | The bank's secret, in Secrets Manager. Outside `local` and `ci`: at least 32 bytes, not the committed one. |
 
 The AWS region, endpoint and credentials come from the standard `AWS_*` variables. `edge-api migrate` applies the
 migrations and ends. It takes `EDGE_API_DB_URL`, `EDGE_API_DB_MIGRATOR_USER` and `EDGE_API_DB_MIGRATOR_PASSWORD`.
+
+## What this slice protects
+
+It protects the signature and the five-minute window, and no more.
+
+- A request replayed inside the window verifies again. Idempotency, in slices 9 and 10, is what gives it no second
+  effect. A `POST` without `Idempotency-Key` passes the signature check with an empty place and must be refused there.
+- `Bank-Message-Id` is signed and not deduplicated. The bank reference in `payments` does that.
+- A revocation counts at once, because the key's row is read on every request. The cached secret does not delay it.
+- An API key does not expire. It works until it is revoked.
+- While KMS is down, a real key id whose secret is not in memory answers 503 and an unknown id answers 401. So the
+  answers say which ids exist. This is accepted: a key id has 128 random bits, so there is nothing to search.
+- Every route under `/v1` and `/bank/v1` is mounted behind its guard. A test walks the contract and expects 401 for
+  each unsigned operation, served or not: an unsigned caller does not learn which paths exist.
 
 ## The internal token
 
