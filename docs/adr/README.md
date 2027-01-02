@@ -6,7 +6,7 @@ Which decisions shape Atlas, and where is each one explained? One file per decis
 An ADR is proposed until the pull request that adds it is merged. It is then accepted, and changed only by a later ADR.
 The one exception is an amendment that the ADR itself announces.
 
-All 22 records below are accepted. The design was approved on 2027-01-01.
+Records 0001 to 0022 are accepted. The design was approved on 2027-01-01. Record 0023 is proposed.
 
 | ADR | Title | Decision |
 |---|---|---|
@@ -32,3 +32,4 @@ All 22 records below are accepted. The design was approved on 2027-01-01.
 | 0020 | [Kubernetes as the reference runtime](0020-kubernetes-as-the-reference-runtime.md) | Compose for the developer loop and CI; Kubernetes on `kind` for the reference topology. |
 | 0021 | [Several instances of every service](0021-several-instances-of-every-service.md) | Any instance serves any request; shared work is coordinated through the database and Kafka consumer groups. |
 | 0022 | [Console sign-in with a second factor](0022-console-sign-in-with-a-second-factor.md) | Every console user signs in with a second factor, and sensitive actions need a fresh sign-in. |
+| 0023 | [Shared technical libraries](0023-shared-technical-libraries.md) | Relay, inbox, tokens and trace helpers in `libs/`; never domain code, and no import of a service. |

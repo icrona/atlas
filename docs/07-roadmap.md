@@ -100,7 +100,7 @@ It is built in two parts. Each ends with the system running.
 - The `payments` service: marketplace registration, seller onboarding, payments, bank credits, release and payment
   expiry.
 - Suspense (money whose owner is not yet known) and its first exit: assign to a payment.
-- `bank-sim` with virtual accounts and credit notifications.
+- `bank-sim` with virtual accounts and credit notifications, and with faults on them: duplicates, delays and reordering.
 - Kafka, the outbox relay and the inbox.
 - The public REST API with request signing and idempotency.
 - Rate limits per marketplace.
@@ -166,7 +166,7 @@ It is built in two parts. Each ends with the system running.
 - Attention items for unknown outcomes, returned refunds and contradicted bank statuses. An operator can close an item
   with a reason.
 - Timeouts and a circuit breaker on calls to the bank.
-- `bank-sim` fault injection and the simulator panel, without statements.
+- `bank-sim` fault injection on transfers out, and the simulator panel, without statements.
 - Payout destinations, stored with the same encryption.
 - The payouts screen.
 

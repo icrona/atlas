@@ -46,7 +46,8 @@ What proves each [acceptance test of the brief](M1.md#acceptance-tests), and wha
 | Internal tokens, and the one retry of a call | Milestone 2 |
 | Login and roles, the reverse proxy, the two console hosts | Milestone 3 |
 | `payments`, `bank-sim`, Kafka, Keycloak, LocalStack in `core` | Milestone 3 |
-| Webhooks, reconciliation, DynamoDB through Terraform | Milestone 4 |
+| DynamoDB through Terraform | Milestone 3a |
+| Webhooks, reconciliation | Milestone 4 |
 | Dashboards, alerts, service-level objectives, load tests, Kubernetes | Milestone 5 |
 | Image publishing, releases, software bill of materials | Milestone 6 |
 | The documents site | Milestone 7 |

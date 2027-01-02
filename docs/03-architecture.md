@@ -204,13 +204,13 @@ The reasons, the roles, the list of sensitive actions and the step-up round trip
 | Console | `edge-api` | REST with an OpenID Connect bearer token | The console screens |
 | Bank | `edge-api` | Signed REST: `POST /bank/v1/credit-notifications`, `POST /bank/v1/transfer-status` | `edge-api` verifies the signature and forwards to `payments` over gRPC |
 | `edge-api` | `payments` | gRPC | Commands and queries, including `OffsetBankCredit` and `MarkInstructionNotPaid` |
-| `edge-api` | `ledger` | gRPC | Queries only: accounts (`ListAccounts`), balances, entries, trial balance |
+| `edge-api` | `ledger` | gRPC | Queries only: accounts (`ListAccounts`, in the contract from milestone 3a), balances, entries, trial balance |
 | `edge-api` | `recon` | gRPC | Statements, breaks and their resolution |
 | `edge-api` | `webhook-dispatcher` | gRPC | Endpoints (with rotate, delete and test event), deliveries, replay |
 | `edge-api` | `bank-sim` | REST | Forwards `/dev/v1/simulator/...`. `local` and `ci` profiles only, `ops_admin` |
 | `payments` | `ledger` | gRPC `PostEntry` and `OpenAccount`, with an idempotency key | Move money, open accounts |
 | `payments` | Bank | REST with an idempotency key | Send a transfer, enquire about a transfer |
-| `payments` | KMS | Cloud API | Envelope encryption of the payout destination's account number |
+| `payments` | KMS | Cloud API | Envelope encryption of account numbers: the sender's on a bank credit, and the payout destination's |
 | `recon` | `ledger` | gRPC `ListEntries` and `GetBalance` (reads) | Reading bank postings to rebuild its table further back than the topic keeps, and the `SUSPENSE` balance for the shortfall figures |
 | `recon` | `payments` | gRPC `IngestBankCredit`, `IngestTransferStatus`, `ReverseBankMovement`, `WriteOffBankMovement`, and the read `GetSuspenseTotals` | Send a statement line that has no posting, undo a posting the bank never made, or write off a difference an operator has decided on. Read the totals of open unmatched credits and debits for the shortfall figures |
 | `webhook-dispatcher` | Marketplace backend | Signed HTTPS POST | Webhooks |
@@ -239,6 +239,8 @@ Seller onboarding and creating a payment are described in [the public API](04-sy
 - A call that a service starts itself carries the role `service`. `recon` carries `service` only. `payments` carries
   `service`, or the role passed on from the user's call, one of those above. Any other role is refused.
 - Calls from `edge-api` to `payments` for marketplace administration need `ops_admin`. Corrections need `ops_agent`.
+- `edge-api` carries `service` to `payments` in two cases only: `IngestBankCredit` and `IngestTransferStatus` for a call
+  from the bank, and `RegisterMarketplace` from its job that finishes a `PENDING` marketplace.
 - `edge-api`, `payments` and `recon` each have their own key pair. The private key is in Secrets Manager, readable by
   policy only by that service (see the limit under [database roles](#46-database-roles)). Public keys are configuration
   given to every receiver.
@@ -383,6 +385,9 @@ Go services (`edge-api`, `recon`, `webhook-dispatcher`):
 | `cmd/<service>/main.go` | Wiring |
 
 An import-boundary rule in the Go linter enforces this and fails the build.
+
+Technical code that several services need is in `libs/java` and `libs/go`, never domain code. A library may not import a
+service ([ADR-0023](adr/0023-shared-technical-libraries.md)).
 
 ### 4.5 Proportion
 
@@ -567,9 +572,9 @@ The reasons are in [ADR-0021](adr/0021-several-instances-of-every-service.md). T
 | Deadline | `edge-api` gives every request 3 seconds. The deadline travels with each gRPC call. A service refuses work whose deadline has passed. A deadline never cancels a commit in progress. |
 | Retry | A call is retried at one place only: by `edge-api`, the first caller. It tries once more, only on "unavailable", with jitter (a random wait). This is safe because every command carries its key. `payments` does not retry its call to `ledger` inside a request: the claim recovery scheduler finishes an interrupted saga step. |
 | Retry budget | In any 10 seconds, a client may retry at most 10 percent of its calls or 3 calls, whichever is greater. |
-| Load balancing | gRPC keeps one long connection, so a plain Kubernetes Service would send all calls to one instance. Internal Services are headless (the name resolves to every instance) and clients balance round robin. A client resolves the name again when a connection closes, and waits at most 2 seconds before reconnecting. A server ends a connection after 5 minutes at most, which also spreads load. |
+| Load balancing | gRPC keeps one long connection, so a plain Kubernetes Service would send all calls to one instance. Internal Services are headless (the name resolves to every instance) and clients balance round robin. A client resolves the name again when a connection closes, and waits at most 2 seconds before reconnecting. A server ends a connection after 5 minutes at most, which also spreads load. This limit holds from milestone 3a, for `ledger` and `payments`. |
 | Rolling update | A new instance counts as available only after a minimum ready time (15 seconds, an estimate). How quickly a client sees a new address is unverified: milestone 5 measures it and sets the minimum ready time above it. The target "no failed request during a rolling update" is counted at the edge, by a client that does not retry. Internal calls may use their one retry. |
-| Shedding | Each instance caps its requests in flight. Above the cap it answers with a status that is not retried: `RESOURCE_EXHAUSTED` in gRPC, and 503 `OVERLOADED` with `Retry-After` at the public API. Waiting for a database connection is capped at 250 ms. |
+| Shedding | Each instance caps its requests in flight. Above the cap it answers with a status that is not retried: `RESOURCE_EXHAUSTED` in gRPC, and 503 `OVERLOADED` with `Retry-After` at the public API. Waiting for a database connection is capped at 250 ms. The cap on requests in flight holds from milestone 3a. In milestone 2 `ledger` has only the 250 ms. |
 | The bank | Connect within 1 second, answer within 5. A circuit breaker (it stops calling for a while after repeated failures) opens after 5 failures in a row for 30 seconds. |
 
 ### 7.4 What a commit guarantees
