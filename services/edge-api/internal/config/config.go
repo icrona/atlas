@@ -52,6 +52,18 @@ const (
 	BankSecretVar       = "EDGE_API_BANK_SECRET_ID"      //nolint:gosec // The name of a variable, not a secret.
 )
 
+// minBankSecret is the shortest secret that may check the bank's calls outside local and ci: the size of the hash.
+const minBankSecret = 32
+
+// devDatabasePassword says whether a password is one of those committed in infra/compose/dev.env for edge's roles.
+func devDatabasePassword(password string) bool {
+	switch password {
+	case "dev-only-edge", "dev-only-edge-migrator", "dev-only-edge-checker":
+		return true
+	}
+	return false
+}
+
 // devBankSecret is the bank's development secret, committed in infra/terraform. Everybody knows it, so only the local
 // and ci profiles may check with it.
 const devBankSecret = "dev-only-bank-api-secret" //nolint:gosec // Public on purpose.
@@ -120,7 +132,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	if getenv(DBURLVar) != "" {
-		store, err := loadStore(getenv)
+		store, err := loadStore(getenv, c.Profile)
 		if err != nil {
 			problems = append(problems, err)
 		}
@@ -161,7 +173,8 @@ func TokenKey(value string, profile Profile) (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
-// BankSecret refuses an empty secret, and the development secret outside local and ci. The error never holds it.
+// BankSecret refuses an empty secret, and outside local and ci the development secret and a short one. The error never
+// holds it.
 func BankSecret(value string, profile Profile) ([]byte, error) {
 	if value == "" {
 		return nil, errors.New("is empty")
@@ -169,10 +182,13 @@ func BankSecret(value string, profile Profile) ([]byte, error) {
 	if !profile.DevRoutes() && value == devBankSecret {
 		return nil, errors.New("is the committed development secret: only local and ci may use it")
 	}
+	if !profile.DevRoutes() && len(value) < minBankSecret {
+		return nil, fmt.Errorf("is shorter than %d bytes", minBankSecret)
+	}
 	return []byte(value), nil
 }
 
-func loadStore(getenv func(string) string) (Store, error) {
+func loadStore(getenv func(string) string, profile Profile) (Store, error) {
 	var problems []error
 	s := Store{
 		URL:           getenv(DBURLVar),
@@ -185,6 +201,11 @@ func loadStore(getenv func(string) string) (Store, error) {
 	}
 	if !databaseURL(s.URL) {
 		problems = append(problems, fmt.Errorf("%s must be a postgres:// URL", DBURLVar))
+	}
+	// The value is never part of the message.
+	if !profile.DevRoutes() && (s.Password == "" || devDatabasePassword(s.Password)) {
+		problems = append(problems, fmt.Errorf(
+			"%s is empty or a committed development password: only local and ci may use one", DBPasswordVar))
 	}
 	if v := getenv(DBPoolSizeVar); v != "" {
 		n, err := strconv.Atoi(v)

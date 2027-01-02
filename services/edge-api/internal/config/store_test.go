@@ -72,8 +72,34 @@ func TestSlice8DevelopmentSecretsAreRefusedOutsideLocalAndCI(t *testing.T) {
 	if _, err := BankSecret("", Local); err == nil {
 		t.Error("an empty secret is accepted")
 	}
-	if got, err := BankSecret("another", Kind); err != nil || string(got) != "another" {
+	long := strings.Repeat("k", 32)
+	if got, err := BankSecret(long, Kind); err != nil || string(got) != long {
 		t.Errorf("%q, %v", got, err)
+	}
+	if _, err := BankSecret(long[1:], Kind); err == nil || strings.Contains(err.Error(), long[1:]) {
+		t.Errorf("31 bytes: %v", err)
+	}
+
+	load := func(profile, password string) error {
+		_, err := Load(env(map[string]string{
+			ProfileVar: profile, LedgerAddrVar: "ledger:9090", DBURLVar: "postgres://postgres/edge", DBPasswordVar: password,
+		}))
+		return err
+	}
+	committedPassword := committed(t, "../../../../infra/compose/dev.env", `EDGE_DB_PASSWORD=`)
+	for _, password := range []string{
+		"", committedPassword, committed(t, "../../../../infra/compose/dev.env", `EDGE_DB_MIGRATOR_PASSWORD=`),
+		committed(t, "../../../../infra/compose/dev.env", `EDGE_DB_CHECKER_PASSWORD=`),
+	} {
+		if err := load("kind", password); err == nil || !strings.Contains(err.Error(), DBPasswordVar) {
+			t.Errorf("kind and the password %q: %v", password, err)
+		}
+		if err := load("ci", password); err != nil {
+			t.Errorf("ci and the password %q: %v", password, err)
+		}
+	}
+	if err := load("kind", "a-password-of-this-cluster"); err != nil {
+		t.Errorf("another password: %v", err)
 	}
 
 	// Terraform puts the same two values into Secrets Manager, so the checks above are the ones that apply there.
