@@ -28,8 +28,13 @@ public final class JooqSchemaVersion implements SchemaVersion {
                 .queryTimeout(2)
                 .fetch(version)
                 .stream()
-                // Versions are whole numbers: V1, V2 and so on.
-                .mapToInt(Integer::parseInt)
+                .mapToInt(JooqSchemaVersion::major)
                 .max();
+    }
+
+    // Migrations are V1, V2 and so on. A later V2_1 is stored as "2.1" and counts as 2.
+    static int major(String version) {
+        var dot = version.indexOf('.');
+        return Integer.parseInt(dot < 0 ? version : version.substring(0, dot));
     }
 }
