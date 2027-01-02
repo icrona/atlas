@@ -153,7 +153,7 @@ person to look.
 | A deadlock metric | There is none |
 | Trial balance and invariant checker | No, and rightly: the money was right |
 
-PostgreSQL's log, one deadlock ([full excerpt](data/2027-01-02-reversed-lock-order/postgres-deadlock.log)). The column
+PostgreSQL's log, one deadlock ([full excerpt](data/2027-01-02-reversed-lock-order/postgres-deadlock.txt)). The column
 list of the statements is cut here:
 
 ```text
