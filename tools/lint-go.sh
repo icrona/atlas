@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
-# Format, vet, lint and import-boundary checks for the Go module. Needs Docker and the generated code.
+# Format, vet, lint and import-boundary checks for the Go modules. Needs Docker and the generated code.
 # Usage: tools/lint-go.sh
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 # shellcheck source=/dev/null
 . "$root/versions.env"
+checker=$root/ops/invariant-checker
 module=$root/services/edge-api
-cd "$module"
 
-echo "gofmt"
-unformatted=$(gofmt -l cmd internal testdata)
-if [[ -n $unformatted ]]; then
-  printf 'Not formatted with gofmt:\n%s\n' "$unformatted" >&2
-  exit 1
-fi
+# Format and vet, then fetch the modules: the linter runs with no network.
+prepare() {
+  cd "$1"
+  echo "gofmt and go vet: ${1#"$root"/}"
+  local unformatted
+  unformatted=$(gofmt -l .)
+  if [[ -n $unformatted ]]; then
+    printf 'Not formatted with gofmt:\n%s\n' "$unformatted" >&2
+    exit 1
+  fi
+  go vet ./...
+  go mod download
+}
 
-echo "go vet"
-go vet ./...
+prepare "$checker"
+prepare "$module"
 
-# The linter runs with no network, so the modules are fetched first.
-go mod download
 modcache=$(go env GOMODCACHE)
 mkdir -p "$root/tmp/golangci"
 
@@ -34,6 +39,7 @@ golangci() {
 }
 
 echo "golangci-lint"
+golangci "$checker"
 golangci "$module"
 
 # The proof that the boundary rule fails: a copy of the module with a wrong import in each layer must not pass.

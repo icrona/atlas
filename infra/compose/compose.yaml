@@ -1,4 +1,4 @@
-# The Compose stack. Use it through the Makefile (make up, up-core, down, ps, logs, smoke, trace-check), which goes through
+# The Compose stack. Use it through the Makefile (make up, up-core, down, ps, logs, smoke, trace-check, invariants), which goes through
 # tools/compose.sh: it names the project and the two env files. How it works: README.md in this folder.
 name: atlas
 
@@ -336,6 +336,25 @@ services:
       localstack:
         condition: service_healthy
 
+  # --- tools: one-shot programs that a person runs. "make up" starts none of them. ---
+
+  # "make invariants". It reads the ledger's database with the checker role, prints its report and exits.
+  invariant-checker:
+    <<: *hardening
+    profiles: [tools]
+    image: atlas/invariant-checker
+    build:
+      context: ../../ops/invariant-checker
+    restart: "no"
+    mem_limit: 128m
+    environment:
+      INVARIANT_CHECKER_DB_URL: postgres://ledger_checker@postgres:5432/ledger?sslmode=disable
+      INVARIANT_CHECKER_DB_PASSWORD: ${LEDGER_DB_CHECKER_PASSWORD:?}
+      INVARIANT_CHECKER_STATE_FILE: /state/journal.json
+    # What the journal looked like at the last run. "make down" removes it with the database.
+    volumes:
+      - invariantstate:/state
+
 networks:
   default:
     name: atlas
@@ -347,3 +366,4 @@ volumes:
   lokidata:
   grafanadata:
   tfstate:
+  invariantstate:
