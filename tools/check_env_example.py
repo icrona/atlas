@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare .env.example with the environment variables the code reads. Standard library only.
+"""Compare .env.example with the environment variables the code reads, and refuse a host port used twice.
+Standard library only.
 
 A listed variable is a line "NAME=" or "# NAME=". A read variable is found by the patterns below.
 Usage: python3 tools/check_env_example.py  (from any folder in the repository)
@@ -23,6 +24,16 @@ READS = [
 ]
 # Not for a person to set: set by a build step or by CI, or by the PostgreSQL image for its init script.
 SET_BY_OTHERS = {"BUF_BIN", "CI", "POSTGRES_USER", "POSTGRES_DB"}
+
+
+def shared_ports(path):
+    """Two containers cannot bind one host port, and git merges two such lines without a conflict."""
+    with open(path, encoding="utf-8") as handle:
+        ports = re.findall(r"^(?:# )?(ATLAS_[A-Z0-9_]*PORT)=(\d+)", handle.read(), re.M)
+    names = {}
+    for name, port in ports:
+        names.setdefault(port, []).append(name)
+    return [f"{path}: {' and '.join(same)} are both port {port}" for port, same in names.items() if len(same) > 1]
 
 
 def main():
@@ -51,6 +62,8 @@ def main():
     wanted = set(read) - pins - SET_BY_OTHERS
     problems = [f"{name} is read by {read[name]} and is not in .env.example" for name in sorted(wanted - listed)]
     problems += [f"{name} is in .env.example and nothing reads it" for name in sorted(listed - wanted)]
+    for path in ("infra/compose/dev.env", ".env.example"):
+        problems += shared_ports(path)
     for problem in problems:
         print(problem, file=sys.stderr)
     if not problems:

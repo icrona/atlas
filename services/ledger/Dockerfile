@@ -22,6 +22,8 @@ COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties versions.env
 COPY gradle/ gradle/
 COPY services/ledger/build.gradle.kts services/ledger/
 COPY libs/java/build.gradle.kts libs/java/
+# Gradle needs the build file of every project it includes.
+COPY services/payments/build.gradle.kts services/payments/
 RUN ./gradlew --no-daemon --quiet help
 COPY contracts/proto/ contracts/proto/
 COPY libs/java/src/main/ libs/java/src/main/

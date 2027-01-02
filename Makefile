@@ -64,11 +64,11 @@ test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 	./gradlew test
 
 # The old report goes first, so that the summary is never of an earlier run. --rerun: a run is never taken from a cache.
-pit_reports = services/ledger/build/reports/pitest libs/java/build/reports/pitest
+pit_reports = services/ledger/build/reports/pitest services/payments/build/reports/pitest libs/java/build/reports/pitest
 
-mutation: ## Mutation test the ledger domain and the token rules (needs JDK $(JDK_VERSION)); fails under 85 %
+mutation: ## Mutation test the domains and the token rules (needs JDK $(JDK_VERSION)); fails under 85 %
 	rm -rf $(pit_reports)
-	./gradlew --continue :ledger:pitest --rerun :libs-java:pitest --rerun; status=$$?; \
+	./gradlew --continue :ledger:pitest --rerun :payments:pitest --rerun :libs-java:pitest --rerun; status=$$?; \
 		for report in $(pit_reports); do python3 tools/mutation_summary.py $$report/mutations.xml || status=1; done; \
 		exit $$status
 
@@ -87,7 +87,8 @@ lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-
 
 lint-java: ## Check Java formatting and architecture rules
 	./gradlew spotlessCheck :libs-java:test --tests 'dev.atlas.libs.architecture.*' \
-		:ledger:test --tests 'dev.atlas.ledger.architecture.*'
+		:ledger:test --tests 'dev.atlas.ledger.architecture.*' \
+		:payments:test --tests 'dev.atlas.payments.architecture.*'
 
 lint-go: generate-go ## Check Go formatting, vet, lint and import boundaries (needs Docker)
 	tools/lint-go.sh
@@ -104,7 +105,7 @@ lint-e2e: e2e/node_modules/.package-lock.json ## ESLint, formatting and types of
 lint-ci: ## actionlint on the workflows and shellcheck on the shell scripts (needs Docker)
 	tools/lint-ci.sh
 
-lint-env: ## Check that .env.example lists exactly the variables that are read
+lint-env: ## Check that .env.example lists the variables that are read, and that no host port is used twice
 	python3 tools/check_env_example.py
 
 pins: ## List every pinned image, to review by hand

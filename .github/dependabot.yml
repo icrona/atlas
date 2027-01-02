@@ -48,6 +48,7 @@ updates:
       - /ops/loadgen
       - /services/edge-api
       - /services/ledger
+      - /services/payments
       - /sim/bank-sim
       - /web
     schedule:

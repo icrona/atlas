@@ -35,6 +35,11 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    void anOutboundAdapterThatImportsAnotherOneFailsTheRule() {
+        assertFails(ArchitectureRules.outboundAdaptersStayApart(WRONG), "WrongStoreAdapter", "SomeClientAdapter");
+    }
+
+    @Test
     void aClassThatIsNoNamedUseCaseAndTakesThePlatformUnitOfWorkFailsTheRule() {
         assertFails(
                 ArchitectureRules.platformUnitOfWorkOnlyInNamedUseCases(WRONG),

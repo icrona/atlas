@@ -2,8 +2,9 @@
 
 > Status: design. As of milestone 2, these parts are built: traces, metrics and logs from `edge-api` and `ledger` into
 > Tempo, Prometheus and Loki, shown in Grafana; the ledger's scheduled-job metrics; the Compose stack; and the
-> pull-request, mutation-testing and code-scanning workflows. Dashboards, alerts, service-level objectives, runbooks,
-> releases, Kubernetes, replication and backups are not built yet.
+> pull-request, mutation-testing and code-scanning workflows. Milestone 3a adds `payments`, so far with the
+> registration of marketplaces and sellers. Dashboards, alerts, service-level objectives, runbooks, releases,
+> Kubernetes, replication and backups are not built yet.
 
 How will Atlas be watched, built, released and run? This page covers observability (what the system reports about
 itself), delivery, the runtime, behaviour in failure and backups. The decisions are in
@@ -372,7 +373,7 @@ The budget is an 8 GB Docker limit. The estimates were made before any code. Key
 | PostgreSQL | 300 MB | 49 MiB |
 | Kafka | 800 MB | not built yet |
 | `ledger` | 450 MB | 272 MiB |
-| `payments` | 450 MB | not built yet |
+| `payments` | 450 MB | built in part, not measured yet (limit 512 MB) |
 | Four Go programs, about 50 MB each | 200 MB | `edge-api` 6 MiB; the other three not built yet |
 | LocalStack | 700 MB | 574 MiB |
 | Telemetry | about 1,000 MB | 406 MiB (Grafana 178, Tempo 111, Loki 51, Prometheus 35, Collector 31) |
@@ -642,14 +643,15 @@ count one extra instance per service for a rolling update, and `edge-api` at its
 | `recon`: 3 instances, 4 each | | 12 |
 | `webhook-dispatcher`: 3 instances, 4 each | | 12 |
 | Keycloak | | 20 |
-| Leader lock sessions: two per `ledger` instance, one per other instance | 6 | 14 |
+| Leader lock sessions: two per `ledger` and `payments` instance, one per other instance | 6 | 17 |
 | Migration job, invariant checker, operator and manual access | 10 | 10 |
-| **Total** | **46** | **118** |
+| **Total** | **46** | **121** |
 | Server limit to be set | 150 | 150 |
 
 A *leader-only job* runs on one instance at a time. Every Atlas service has at least one, so each instance keeps a
-session for its leader locks. A `ledger` instance keeps two, one for the outbox relay and one for its scheduled jobs:
-6 on `pg-ledger`. The other services are counted at one each: 3 + 5 + 3 + 3 = 14 on `pg-main`.
+session for its leader locks. A `ledger` instance and a `payments` instance keep two, one for the outbox relay and one
+for the scheduled jobs (those of `payments` are not built yet): 6 on `pg-ledger`. The other services are counted at one
+each, so `pg-main` has 6 + 5 + 3 + 3 = 17.
 
 | Service | Leader-only jobs |
 |---|---|

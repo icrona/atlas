@@ -28,7 +28,6 @@ the [outbox relay](#outbox-relay) publishes it.
 
 ### Not built yet
 
-- **A production key for `payments`** (milestone 3a). Only the development key exists.
 - **Alerts and dashboards** (milestone 5), and a deadlock counter
   ([why](../../docs/postmortems/2027-01-02-reversed-lock-order.md)).
 
@@ -61,8 +60,8 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 - A marketplace token reads under the tenant role, so another marketplace's account answers `NOT_FOUND`.
 - The public keys come from the environment in this milestone. In production they would be read from Secrets Manager.
   That is not built.
-- The key pairs in [`infra/compose/dev.env`](../../infra/compose/dev.env) are public development values. The one of
-  `payments` is trusted in the `local` and `ci` profiles only.
+- The key pairs in [`infra/compose/dev.env`](../../infra/compose/dev.env) are public development values, trusted in
+  the `local` and `ci` profiles only.
 - Outside `local` and `ci` the start fails on any committed development key. In every profile it fails when two callers
   share one key.
 - In tests, [`TestTokens`](src/test/java/dev/atlas/ledger/integration/TestTokens.java) mints tokens:
@@ -323,7 +322,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 |---|---|---|
 | `ATLAS_PROFILE` | Service | `local`, `ci` or `kind` |
 | `LEDGER_EDGE_API_PUBLIC_KEY` | Service | Ed25519 public key of `edge-api`, base64 of the DER form |
-| `LEDGER_PAYMENTS_DEV_PUBLIC_KEY` | Service, optional | The development key of `payments`. Ignored outside `local` and `ci` |
+| `LEDGER_PAYMENTS_PUBLIC_KEY` | Service, optional | Public key of `payments`. Without it no call of `payments` is accepted. It replaces `LEDGER_PAYMENTS_DEV_PUBLIC_KEY`, which now stops the start |
 | `LEDGER_RECON_PUBLIC_KEY` | Service, optional | Public key of `recon` |
 | `LEDGER_DB_URL` | Both | JDBC URL, for example `jdbc:postgresql://localhost:5432/ledger` |
 | `LEDGER_DB_USER` | Service | `ledger_platform` |

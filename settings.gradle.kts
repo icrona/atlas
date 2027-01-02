@@ -14,3 +14,6 @@ project(":libs-java").projectDir = file("libs/java")
 
 include("ledger")
 project(":ledger").projectDir = file("services/ledger")
+
+include("payments")
+project(":payments").projectDir = file("services/payments")

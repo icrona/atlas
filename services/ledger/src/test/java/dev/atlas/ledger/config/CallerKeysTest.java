@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
+import java.security.PublicKey;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,7 +24,8 @@ class CallerKeysTest {
 
     private static final String EDGE = "LEDGER_EDGE_API_PUBLIC_KEY";
     private static final String RECON = "LEDGER_RECON_PUBLIC_KEY";
-    private static final String PAYMENTS = "LEDGER_PAYMENTS_DEV_PUBLIC_KEY";
+    private static final String PAYMENTS = "LEDGER_PAYMENTS_PUBLIC_KEY";
+    private static final String REPLACED = "LEDGER_PAYMENTS_DEV_PUBLIC_KEY";
 
     @Test
     void theListedDevelopmentKeysAreThoseOfDevEnv() throws IOException {
@@ -54,9 +56,27 @@ class CallerKeysTest {
                 .hasMessageContaining("development key");
     }
 
-    @Test
-    void anotherProfileIgnoresTheDevelopmentVariableOfPayments() {
-        assertThat(load("kind", Map.of(EDGE, newKey(), PAYMENTS, newKey()))).containsOnlyKeys("edge-api");
+    @ParameterizedTest
+    @ValueSource(strings = {"local", "ci", "kind"})
+    void slice4_aKeyOfPaymentsIsTrustedInEveryProfile(String profile) {
+        var key = newKey();
+
+        var keys = load(profile, Map.of(EDGE, newKey(), PAYMENTS, key));
+
+        assertThat(Base64.getEncoder().encodeToString(((PublicKey) keys.get("payments")).getEncoded()))
+                .isEqualTo(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"local", "ci", "kind"})
+    void slice4_theReplacedVariableStopsTheStartAloneOrBesideTheNewOne(String profile) {
+        var alone = Map.of(EDGE, newKey(), REPLACED, newKey());
+        var both = Map.of(EDGE, newKey(), REPLACED, newKey(), PAYMENTS, newKey());
+
+        assertThatThrownBy(() -> load(profile, alone))
+                .hasMessageContaining(REPLACED)
+                .hasMessageContaining(PAYMENTS);
+        assertThatThrownBy(() -> load(profile, both)).hasMessageContaining(REPLACED);
     }
 
     @ParameterizedTest

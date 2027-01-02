@@ -53,6 +53,11 @@ services:
       LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
       LEDGER_DB_TENANT_PASSWORD: ${LEDGER_DB_TENANT_PASSWORD:?}
       LEDGER_DB_CHECKER_PASSWORD: ${LEDGER_DB_CHECKER_PASSWORD:?}
+      # The same for payments.
+      PAYMENTS_DB_MIGRATOR_PASSWORD: ${PAYMENTS_DB_MIGRATOR_PASSWORD:?}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
+      PAYMENTS_DB_TENANT_PASSWORD: ${PAYMENTS_DB_TENANT_PASSWORD:?}
+      PAYMENTS_DB_CHECKER_PASSWORD: ${PAYMENTS_DB_CHECKER_PASSWORD:?}
       # The same for edge-api's database.
       EDGE_DB_MIGRATOR_PASSWORD: ${EDGE_DB_MIGRATOR_PASSWORD:?}
       EDGE_DB_PASSWORD: ${EDGE_DB_PASSWORD:?}
@@ -61,6 +66,7 @@ services:
       - pgdata:/var/lib/postgresql
       - ../../services/ledger/db/init-roles.sh:/docker-entrypoint-initdb.d/10-ledger-roles.sh:ro
       - ../../services/edge-api/db/init-roles.sh:/docker-entrypoint-initdb.d/11-edge-roles.sh:ro
+      - ../../services/payments/db/init-roles.sh:/docker-entrypoint-initdb.d/20-payments-roles.sh:ro
     tmpfs:
       - /tmp
       - /var/run/postgresql:uid=70,gid=70
@@ -108,7 +114,7 @@ services:
       ATLAS_PROFILE: ${ATLAS_PROFILE:?}
       # Whose tokens are accepted. No recon service yet, so no key of it.
       LEDGER_EDGE_API_PUBLIC_KEY: ${LEDGER_EDGE_API_PUBLIC_KEY:?}
-      LEDGER_PAYMENTS_DEV_PUBLIC_KEY: ${LEDGER_PAYMENTS_DEV_PUBLIC_KEY:?}
+      LEDGER_PAYMENTS_PUBLIC_KEY: ${LEDGER_PAYMENTS_PUBLIC_KEY:?}
       <<: *telemetry
       OTEL_SERVICE_NAME: ledger
     tmpfs:
@@ -124,6 +130,61 @@ services:
       postgres:
         condition: service_healthy
       ledger-migrate:
+        condition: service_completed_successfully
+      otel-collector: *after-collector
+
+  # --- core: payments. A block of its own. ---
+
+  # One shot. The only container that gets the migrator's password of payments.
+  payments-migrate:
+    <<: *hardening
+    profiles: [core]
+    image: atlas/payments
+    pull_policy: never
+    command: ["migrate"]
+    restart: "no"
+    mem_limit: 384m
+    environment:
+      PAYMENTS_DB_URL: jdbc:postgresql://postgres:5432/payments
+      PAYMENTS_DB_MIGRATOR_USER: payments_migrator
+      PAYMENTS_DB_MIGRATOR_PASSWORD: ${PAYMENTS_DB_MIGRATOR_PASSWORD:?}
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  payments:
+    <<: *service
+    image: atlas/payments
+    build:
+      context: ../..
+      dockerfile: services/payments/Dockerfile
+    mem_limit: 512m
+    environment:
+      PAYMENTS_DB_URL: jdbc:postgresql://postgres:5432/payments
+      PAYMENTS_DB_USER: payments_platform
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
+      PAYMENTS_DB_TENANT_USER: payments_tenant
+      PAYMENTS_DB_TENANT_PASSWORD: ${PAYMENTS_DB_TENANT_PASSWORD:?}
+      ATLAS_PROFILE: ${ATLAS_PROFILE:?}
+      PAYMENTS_EDGE_API_PUBLIC_KEY: ${LEDGER_EDGE_API_PUBLIC_KEY:?}
+      PAYMENTS_TOKEN_PRIVATE_KEY: ${PAYMENTS_DEV_TOKEN_PRIVATE_KEY:?}
+      PAYMENTS_LEDGER_ADDR: ledger:9090
+      <<: *telemetry
+      OTEL_SERVICE_NAME: payments
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${ATLAS_PAYMENTS_OPS_PORT:?}:8081"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "java", "-Xmx16m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-jar", "payments.jar", "healthcheck"]
+    # It does not depend on the ledger: payments starts and stays ready without it.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payments-migrate:
         condition: service_completed_successfully
       otel-collector: *after-collector
 
