@@ -1,6 +1,8 @@
 # System design
 
-> Status: design. Nothing described here is built yet.
+> Status: design. As of milestone 2, the ledger's part is built: posting an entry (section 3), its tables and its
+> gRPC methods. The public API, `payments`, events on Kafka and the flows are not built yet. `edge-api` has only a
+> development route that reads a balance.
 
 This document answers how Atlas behaves: its API, how one instruction takes effect exactly once, how money is posted,
 what can go wrong in each flow, and what each service stores. It uses the words of the [domain model](02-domain-model.md).
