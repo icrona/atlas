@@ -1,7 +1,7 @@
 # Build from the repository root: docker build -f services/ledger/Dockerfile -t atlas/ledger .
 # The OpenTelemetry Java agent, from Maven Central. A new version needs its new checksum. A stage of its own, so that
 # Docker's layer cache keeps the download until the version or the checksum changes, whatever else changes.
-FROM eclipse-temurin:25.0.5.1_2-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS agent
+FROM eclipse-temurin:27.0.1.1_4-jdk@sha256:aa7488aba88894cbf34bd8f278353741e7382aaa8e53599a21b74dde45bf5351 AS agent
 WORKDIR /otel
 COPY services/ledger/Download.java /tmp/
 ARG OTEL_JAVA_AGENT_VERSION=2.34.0
@@ -10,7 +10,7 @@ RUN java /tmp/Download.java "https://repo1.maven.org/maven2/io/opentelemetry/jav
     && echo "$OTEL_JAVA_AGENT_SHA256  opentelemetry-javaagent.jar" | sha256sum -c - \
     && chmod 644 opentelemetry-javaagent.jar
 
-FROM eclipse-temurin:25.0.5.1_2-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
+FROM eclipse-temurin:27.0.1.1_4-jdk@sha256:aa7488aba88894cbf34bd8f278353741e7382aaa8e53599a21b74dde45bf5351 AS build
 WORKDIR /src
 # Gradle itself first, in a layer of its own: only a change to the wrapper downloads it again. The checksum of the
 # distribution, the timeout and the retries are in gradle-wrapper.properties.
@@ -29,7 +29,7 @@ COPY services/ledger/src/main/ services/ledger/src/main/
 RUN ./gradlew --no-daemon :ledger:bootJar \
     && java -Djarmode=tools -jar services/ledger/build/libs/ledger.jar extract --destination /app
 
-FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+FROM eclipse-temurin:27.0.1.1_4-jre@sha256:e75a6c838b4ae25e225bd1c3d9cec1e705a2f451ab766b14315b93882623267d
 WORKDIR /app
 COPY --from=build /app/ ./
 COPY --from=agent /otel/ ./otel/
