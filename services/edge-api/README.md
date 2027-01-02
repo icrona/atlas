@@ -7,6 +7,10 @@ from [`ledger`](../ledger/README.md) over gRPC.
 
 - The route exists only when `ATLAS_PROFILE` is `local` or `ci`. Otherwise it answers 404.
 - The call to `ledger` has a deadline of 3 seconds.
+- A call that `ledger` answers "unavailable" is tried once more, after a random wait below 100 ms, within the same
+  deadline. No other answer is retried. At most a tenth of the calls in any 10 seconds are retries, so an instance with
+  fewer than nine calls in the window does not retry
+  ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
 - The ledger's name is looked up every 2 seconds, so a ledger that is back after a long outage is found within a few
   seconds.
 - Errors are `application/problem+json`. A caller branches on `code`.
@@ -24,7 +28,7 @@ from [`ledger`](../ledger/README.md) over gRPC.
 
 ## The internal token
 
-Each call carries a new JWT, signed with EdDSA (Ed25519), that lives 60 seconds: `iss` `edge-api`, `aud` `ledger`,
+Each attempt carries a new JWT, signed with EdDSA (Ed25519), that lives 60 seconds: `iss` `edge-api`, `aud` `ledger`,
 `sub` `dev-route`, `role` `ops_admin`, `scope` `platform`. There is no signed-in user yet. The role is the one the
 development routes require.
 
@@ -106,5 +110,4 @@ container and exits 0 or 1.
 
 ## Not yet
 
-- A retry of a call that answered "unavailable" ([calls between services](../../docs/03-architecture.md#73-calls-between-services)).
 - Login, signatures, rate limits and the public API.

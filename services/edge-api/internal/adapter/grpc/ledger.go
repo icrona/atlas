@@ -28,6 +28,7 @@ type Ledger struct {
 	client ledgerv1.LedgerServiceClient
 	key    ed25519.PrivateKey
 	now    func() time.Time
+	budget *budget
 }
 
 // Dial prepares the connection. It does not wait for the ledger: edge-api can start before it.
@@ -61,6 +62,7 @@ func dial(addr string, key ed25519.PrivateKey, lookup lookupFunc) (*Ledger, erro
 		client: ledgerv1.NewLedgerServiceClient(conn),
 		key:    key,
 		now:    time.Now,
+		budget: &budget{now: time.Now},
 	}, nil
 }
 
@@ -69,10 +71,15 @@ func (l *Ledger) Close() error {
 	return l.conn.Close()
 }
 
-// Balance asks the ledger for one account.
+// Balance asks the ledger for one account. It tries a second time, once, when the first answer is "unavailable".
+// Both attempts share the deadline of ctx.
 func (l *Ledger) Balance(ctx context.Context, accountID string) (domain.Account, error) {
 	req := &ledgerv1.GetBalanceRequest{AccountId: accountID}
+	l.budget.called()
 	res, err := l.getBalance(ctx, req)
+	if status.Code(err) == codes.Unavailable && pause(ctx) && l.budget.retry() {
+		res, err = l.getBalance(ctx, req)
+	}
 	if err != nil {
 		return domain.Account{}, translate(err)
 	}
@@ -90,7 +97,7 @@ func (l *Ledger) Balance(ctx context.Context, accountID string) (domain.Account,
 	}, nil
 }
 
-// getBalance is one call, with a token of its own.
+// getBalance is one attempt, with a token of its own.
 func (l *Ledger) getBalance(ctx context.Context, req *ledgerv1.GetBalanceRequest) (
 	*ledgerv1.GetBalanceResponse, error,
 ) {
