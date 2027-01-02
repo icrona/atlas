@@ -25,6 +25,8 @@ A public showcase: a payments platform with a double-entry ledger at its core, i
 - Use the words in `docs/02-domain-model.md` (the glossary) for names in code, APIs and events.
 
 ## Model use
+- The main session runs on the most capable model and only plans, decides, reads reports and merges.
+- Everything else is delegated to the cheapest model that can do it. This saves usage. Do not ask the owner again.
 - Design, milestone briefs and gate reviews: the most capable model.
 - Building from a brief and routine reviews: a mid-tier model.
 - Lookups, version checks and mechanical checks: the smallest model.
