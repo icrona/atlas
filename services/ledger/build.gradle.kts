@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.protobuf)
     alias(libs.plugins.jooq.codegen)
     alias(libs.plugins.spotless)
+    alias(libs.plugins.pitest)
 }
 
 group = "dev.atlas"
@@ -32,6 +33,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)
     testImplementation(libs.archunit)
+    testImplementation(libs.jqwik)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.postgresql)
@@ -122,12 +124,33 @@ val postgresImage =
 
 tasks.test {
     useJUnitPlatform()
+    // jqwik keeps failing samples in a file; keep it out of the source tree.
+    systemProperty("jqwik.database", layout.buildDirectory.file("jqwik-database").get().asFile.path)
     inputs.file("db/init-roles.sh")
     systemProperty("atlas.postgres.image", postgresImage.get())
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+// Mutation testing of the domain, where the rules about money are. Run with "make mutation".
+pitest {
+    pitestVersion = libs.versions.pitest.core.get()
+    junit5PluginVersion = libs.versions.pitest.junit5.get()
+    targetClasses = listOf("dev.atlas.ledger.domain.*")
+    targetTests = listOf("dev.atlas.ledger.domain.*")
+    mutationThreshold = 85
+    threads = 4
+    timestampedReports = false
+    outputFormats = listOf("HTML", "XML")
+    jvmArgs = listOf("-Djqwik.database=" + layout.buildDirectory.file("jqwik-database").get().asFile.path)
+}
+
+// The plugin would ask every main source directory, generated ones included, and fails on that with a
+// ConcurrentModificationException. The mutated classes are all written by hand.
+tasks.withType<info.solidsoft.gradle.pitest.PitestTask>().configureEach {
+    sourceDirs.setFrom(layout.projectDirectory.dir("src/main/java"))
 }
 
 // One runnable jar, with a fixed name for the Dockerfile.

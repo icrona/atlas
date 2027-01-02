@@ -5,7 +5,7 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform \
+.PHONY: help up up-core cloud-up spike down logs ps smoke trace-check test test-java test-go test-web lint lint-docs lint-contracts lint-java mutation lint-go lint-web lint-e2e lint-terraform \
 	lint-ci lint-env pins breaking e2e generate generate-java generate-go generate-web
 
 help: ## List the targets
@@ -46,6 +46,9 @@ test: test-java test-go test-web ## Run the unit and integration tests
 
 test-java: ## Run the Java tests (needs JDK $(JDK_VERSION) and Docker)
 	./gradlew test
+
+mutation: ## Mutation test the ledger domain (needs JDK $(JDK_VERSION)); fails under 85 %
+	./gradlew :ledger:pitest
 
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...

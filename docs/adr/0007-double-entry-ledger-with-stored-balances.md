@@ -29,8 +29,9 @@ Every movement through the bank touches one account, `BANK_SAFEGUARDING`.
 - A stored answer for a key never changes. The first answer is an entry or a refusal, and it is returned again for
   ever. `entry_answers` holds it. A refusal for lack of funds is recorded there. So a declined payout stays declined,
   even if money arrives later: the marketplace sends a new payout.
-- Two refusals are **not** stored as the key's answer: `NET_CHANGED` and `BANK_REFERENCE_ALREADY_RECORDED`. The same
-  key may be tried again once the bank reference's record allows. Every other refusal stays the key's answer for ever.
+- A refusal for lack of funds is the only refusal stored as the key's answer. No other refusal is stored.
+  `NET_CHANGED` and `BANK_REFERENCE_ALREADY_RECORDED` depend on the bank reference's record, so the same key may be
+  tried again once that record allows.
 - Two-step movements use in-transit accounts.
 - The hot-account strategy starts with the plain row lock. It is decided by measurement in milestone 2, and this ADR
   is amended then.
