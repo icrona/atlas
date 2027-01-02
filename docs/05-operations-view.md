@@ -636,13 +636,14 @@ count one extra instance per service for a rolling update, and `edge-api` at its
 | `recon`: 3 instances, 4 each | | 12 |
 | `webhook-dispatcher`: 3 instances, 4 each | | 12 |
 | Keycloak | | 20 |
-| Leader lock sessions, one per instance | 3 | 14 |
+| Leader lock sessions: two per `ledger` instance, one per other instance | 6 | 14 |
 | Migration job, invariant checker, operator and manual access | 10 | 10 |
-| **Total** | **43** | **118** |
+| **Total** | **46** | **118** |
 | Server limit to be set | 150 | 150 |
 
-A *leader-only job* runs on one instance at a time. Every Atlas service has at least one, so each instance keeps one
-session for its leader locks: 3 on `pg-ledger`, and 3 + 5 + 3 + 3 = 14 on `pg-main`.
+A *leader-only job* runs on one instance at a time. Every Atlas service has at least one, so each instance keeps a
+session for its leader locks. A `ledger` instance keeps two, one for the outbox relay and one for its scheduled jobs:
+6 on `pg-ledger`. The other services are counted at one each: 3 + 5 + 3 + 3 = 14 on `pg-main`.
 
 | Service | Leader-only jobs |
 |---|---|
