@@ -121,7 +121,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,7 +129,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/edge-api/go.mod
-          cache-dependency-path: services/edge-api/go.sum
+          cache-dependency-path: |
+            services/edge-api/go.sum
+            ops/invariant-checker/go.sum
       - name: Check formatting, lint and import boundaries
         run: make lint-go
       - name: Run the tests
@@ -190,6 +192,8 @@ jobs:
         run: make smoke
       - name: Check the trace of one request
         run: make trace-check
+      - name: Check the ledger's invariants
+        run: make invariants
       - name: Install Chromium for Playwright
         run: npm ci --no-fund && npx playwright install --with-deps chromium
         working-directory: e2e

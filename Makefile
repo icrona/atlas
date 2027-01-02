@@ -55,6 +55,8 @@ mutation: ## Mutation test the ledger domain (needs JDK $(JDK_VERSION)); fails u
 
 test-go: generate-go ## Run the Go tests (needs Go $(GO_VERSION) and Docker)
 	cd services/edge-api && go test -race ./...
+	# -count=1: its tests read the ledger's migrations, outside the module, which the test cache does not watch.
+	cd ops/invariant-checker && go test -race -count=1 ./...
 
 lint: lint-docs lint-env lint-ci lint-contracts lint-java lint-go lint-web lint-e2e lint-terraform ## Run all linters
 
