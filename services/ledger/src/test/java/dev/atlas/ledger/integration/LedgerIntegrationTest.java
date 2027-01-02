@@ -82,8 +82,7 @@ class LedgerIntegrationTest {
 
     @Test
     void anAccountThatMayNotGoBelowZeroCannot() throws SQLException {
-        try (var connection =
-                        LedgerUnderTest.connect(database, LedgerUnderTest.MIGRATOR, LedgerUnderTest.MIGRATOR_PASSWORD);
+        try (var connection = runtime();
                 var statement = connection.createStatement()) {
             assertThatThrownBy(() -> statement.executeUpdate(
                             "UPDATE ledger.accounts SET balance_minor = -1" + " WHERE type = 'REFUNDS_IN_TRANSIT'"))
@@ -165,6 +164,6 @@ class LedgerIntegrationTest {
     }
 
     private static java.sql.Connection runtime() throws SQLException {
-        return LedgerUnderTest.connect(database, LedgerUnderTest.RUNTIME, LedgerUnderTest.RUNTIME_PASSWORD);
+        return LedgerUnderTest.connect(database, LedgerUnderTest.PLATFORM, LedgerUnderTest.PLATFORM_PASSWORD);
     }
 }

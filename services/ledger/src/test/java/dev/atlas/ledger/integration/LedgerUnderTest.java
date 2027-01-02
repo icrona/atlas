@@ -29,8 +29,12 @@ final class LedgerUnderTest {
 
     static final String MIGRATOR = "ledger_migrator";
     static final String MIGRATOR_PASSWORD = "dev-only-migrator";
-    static final String RUNTIME = "ledger_platform";
-    static final String RUNTIME_PASSWORD = "dev-only-platform";
+    static final String PLATFORM = "ledger_platform";
+    static final String PLATFORM_PASSWORD = "dev-only-platform";
+    static final String TENANT = "ledger_tenant";
+    static final String TENANT_PASSWORD = "dev-only-tenant";
+    static final String CHECKER = "ledger_checker";
+    static final String CHECKER_PASSWORD = "dev-only-checker";
     static final String BANK_SAFEGUARDING_ID = "00000000-0000-7000-8000-000000000001";
 
     private LedgerUnderTest() {}
@@ -40,7 +44,9 @@ final class LedgerUnderTest {
                 .asCompatibleSubstituteFor("postgres");
         var database = new PostgreSQLContainer(image)
                 .withEnv("LEDGER_DB_MIGRATOR_PASSWORD", MIGRATOR_PASSWORD)
-                .withEnv("LEDGER_DB_PASSWORD", RUNTIME_PASSWORD)
+                .withEnv("LEDGER_DB_PASSWORD", PLATFORM_PASSWORD)
+                .withEnv("LEDGER_DB_TENANT_PASSWORD", TENANT_PASSWORD)
+                .withEnv("LEDGER_DB_CHECKER_PASSWORD", CHECKER_PASSWORD)
                 .withCopyFileToContainer(
                         MountableFile.forHostPath("db/init-roles.sh", 0755),
                         "/docker-entrypoint-initdb.d/10-ledger-roles.sh");
@@ -70,8 +76,8 @@ final class LedgerUnderTest {
             PostgreSQLContainer database, ApplicationContextInitializer<?>... initializers) {
         var arguments = new ArrayList<>(List.of(
                 "--LEDGER_DB_URL=" + url(database),
-                "--LEDGER_DB_USER=" + RUNTIME,
-                "--LEDGER_DB_PASSWORD=" + RUNTIME_PASSWORD,
+                "--LEDGER_DB_USER=" + PLATFORM,
+                "--LEDGER_DB_PASSWORD=" + PLATFORM_PASSWORD,
                 "--LEDGER_GRPC_PORT=0",
                 "--LEDGER_OPS_PORT=0"));
         return new SpringApplicationBuilder(LedgerApplication.class)
