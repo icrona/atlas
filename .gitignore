@@ -46,7 +46,9 @@ test-results/
 *.tfstate.*
 *.tfplan
 crash.log
-*.auto.tfvars
+*.tfvars
+# Holds no value of anyone's: the policy scan needs it.
+!infra/terraform/scan-aws.tfvars
 
 # Local data and logs
 *.log
