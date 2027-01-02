@@ -1,0 +1,133 @@
+# The Compose stack. Use it through the Makefile (make up, down, ps, logs, smoke), which goes through
+# tools/compose.sh: it names the project and the two env files. How it works: README.md in this folder.
+name: atlas
+
+# Every container gets these. PostgreSQL and the Atlas services need no Linux capability and never gain one.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# Long-running containers. The grace period is longer than the 25 seconds a service has to finish its requests.
+x-service: &service
+  <<: *hardening
+  profiles: [core]
+  restart: unless-stopped
+  stop_grace_period: 40s
+
+# A slow start is not a failure: a check that fails during the start period does not count.
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 120s
+  start_interval: 2s
+
+x-ledger-db-url: &ledger-db-url jdbc:postgresql://postgres:5432/ledger
+
+services:
+  # --- core ---
+
+  postgres:
+    <<: *service
+    image: ${POSTGRES_IMAGE:?set in versions.env; use make or tools/compose.sh}
+    # The image's own postgres user, so nothing runs as root.
+    user: "70:70"
+    # Memory budget: 300 MB.
+    mem_limit: 384m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      # Read by the script that creates the ledger's database and roles, on the first start of an empty volume.
+      LEDGER_DB_MIGRATOR_PASSWORD: ${LEDGER_DB_MIGRATOR_PASSWORD:?}
+      LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ../../services/ledger/db/init-roles.sh:/docker-entrypoint-initdb.d/10-ledger-roles.sh:ro
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=70,gid=70
+    ports:
+      - "127.0.0.1:${ATLAS_POSTGRES_PORT:?}:5432"
+    healthcheck:
+      <<: *healthcheck
+      # Over TCP on purpose. While the image sets up an empty volume it listens on its Unix socket only.
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "postgres"]
+
+  # One shot. The only container that gets the migrator's password.
+  ledger-migrate:
+    <<: *hardening
+    profiles: [core]
+    image: atlas/ledger
+    # The image that "ledger" builds. It is never pulled from a registry.
+    pull_policy: never
+    command: ["migrate"]
+    restart: "no"
+    mem_limit: 384m
+    environment:
+      LEDGER_DB_URL: *ledger-db-url
+      LEDGER_DB_MIGRATOR_USER: ledger_migrator
+      LEDGER_DB_MIGRATOR_PASSWORD: ${LEDGER_DB_MIGRATOR_PASSWORD:?}
+    tmpfs:
+      - /tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ledger:
+    <<: *service
+    image: atlas/ledger
+    build:
+      context: ../..
+      dockerfile: services/ledger/Dockerfile
+    # Memory budget: 450 MB. The heap is 60% of this limit.
+    mem_limit: 512m
+    environment:
+      LEDGER_DB_URL: *ledger-db-url
+      LEDGER_DB_USER: ledger_platform
+      LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?}
+    tmpfs:
+      - /tmp
+    ports:
+      # Operations only. gRPC stays inside the network.
+      - "127.0.0.1:${ATLAS_LEDGER_OPS_PORT:?}:8081"
+    healthcheck:
+      <<: *healthcheck
+      # A second, small JVM inside this container's memory limit. The options keep it small and quick.
+      test: ["CMD", "java", "-Xmx16m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-jar", "ledger.jar", "healthcheck"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ledger-migrate:
+        condition: service_completed_successfully
+
+  edge-api:
+    <<: *service
+    image: atlas/edge-api
+    build:
+      context: ../..
+      dockerfile: services/edge-api/Dockerfile
+    # Memory budget: about 50 MB.
+    mem_limit: 64m
+    environment:
+      ATLAS_PROFILE: ${ATLAS_PROFILE:?}
+      EDGE_API_LEDGER_ADDR: ledger:9090
+    ports:
+      - "127.0.0.1:${ATLAS_EDGE_API_PORT:?}:8080"
+      - "127.0.0.1:${ATLAS_EDGE_API_OPS_PORT:?}:8082"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/edge-api", "healthcheck"]
+    # No depends_on: edge-api starts and stays ready without the ledger.
+
+  # --- obs: the telemetry stack (Collector, Tempo, Prometheus, Loki, Grafana). Slice 6. No service yet. ---
+
+  # --- ui: the console. Slice 7. No service yet. ---
+
+  # --- cloud: LocalStack and the Terraform apply. Slice 8. No service yet. It joins core when a service first needs it. ---
+
+networks:
+  default:
+    name: atlas
+
+volumes:
+  pgdata:

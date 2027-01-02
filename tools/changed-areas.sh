@@ -17,6 +17,7 @@ web=false
 contracts=false
 terraform=false
 e2e=false
+compose=false
 workflows=false
 
 # --no-renames lists a moved file as a deletion and an addition.
@@ -40,6 +41,8 @@ while IFS= read -r path; do
     contracts/*) contracts=true java=true go=true ;;
     infra/terraform/*) terraform=true ;;
     e2e/*) e2e=true ;;
+    # The smoke job starts the stack. A change to a Dockerfile already runs it, as a Java or Go change.
+    infra/compose/*) compose=true ;;
   esac
 done <<<"$changed"
 
@@ -50,9 +53,9 @@ fi
 
 # A change to the pipeline or its tools runs every area.
 if [[ $workflows == true ]]; then
-  docs=true java=true go=true web=true contracts=true terraform=true e2e=true
+  docs=true java=true go=true web=true contracts=true terraform=true e2e=true compose=true
 fi
 
-for area in docs java go web contracts terraform e2e workflows; do
+for area in docs java go web contracts terraform e2e compose workflows; do
   echo "$area=${!area}"
 done

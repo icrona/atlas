@@ -1,5 +1,12 @@
 # Infrastructure
 
-This folder will hold Docker Compose, Terraform for LocalStack, the Helm charts for the reference topology,
-observability configuration and the identity provider's realm file (its users, clients and rules), with no credentials
-in it.
+| Folder | Holds | State |
+|---|---|---|
+| [`compose/`](compose/README.md) | The Compose stack for one machine and for CI | PostgreSQL, `ledger` and `edge-api` |
+
+Not built yet:
+
+- Telemetry configuration, under `observability/`.
+- Terraform for LocalStack, under `terraform/`.
+- The Helm charts for the reference topology, under `helm/`.
+- The identity provider's realm file: its users, clients and rules, with no credentials in it.

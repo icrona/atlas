@@ -5,18 +5,26 @@ include versions.env
 BASE ?= $(shell git rev-parse --verify --quiet origin/main >/dev/null && echo origin/main || echo main)
 
 .DEFAULT_GOAL := help
-.PHONY: help up down test test-java test-go lint lint-docs lint-contracts lint-java lint-go breaking e2e generate \
+.PHONY: help up down logs ps smoke test test-java test-go lint lint-docs lint-contracts lint-java lint-go breaking e2e generate \
 	generate-java generate-go
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
 
-up: ## Start everything (not possible yet)
-	@echo "Nothing can start yet. There is no service and no Compose file." >&2
-	@exit 1
+up: ## Build and start the core stack, and wait until it is healthy (needs Docker)
+	tools/up.sh
 
-down: ## Stop everything
-	@echo "Nothing to stop. There is no Compose file yet."
+down: ## Stop the stack and remove its containers and volumes
+	tools/compose.sh --profile '*' down --volumes --remove-orphans
+
+ps: ## Show the containers of the stack
+	tools/compose.sh --profile '*' ps --all
+
+logs: ## Show the last log lines (ARGS=--follow to keep reading)
+	tools/compose.sh --profile '*' logs --tail 200 $(ARGS)
+
+smoke: ## Check the running stack; stops and restarts the ledger and PostgreSQL
+	tools/smoke.sh
 
 test: test-java test-go ## Run the unit and integration tests that exist
 	@echo "Java and Go tests passed. There are no console tests yet."
@@ -46,7 +54,7 @@ breaking: ## Only the breaking-change check, against BASE
 	tools/contracts.sh breaking "$(BASE)"
 
 e2e: ## Run the Playwright test (not possible yet)
-	@echo "No end-to-end test ran. There is no stack and no test yet." >&2
+	@echo "No end-to-end test ran. There is no test yet." >&2
 	@exit 1
 
 generate: generate-java generate-go ## Regenerate code from contracts/ (Java and Go)

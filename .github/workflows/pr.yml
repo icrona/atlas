@@ -24,6 +24,7 @@ jobs:
       contracts: ${{ steps.areas.outputs.contracts }}
       terraform: ${{ steps.areas.outputs.terraform }}
       e2e: ${{ steps.areas.outputs.e2e }}
+      compose: ${{ steps.areas.outputs.compose }}
       workflows: ${{ steps.areas.outputs.workflows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,10 +107,34 @@ jobs:
       - name: Run the tests
         run: make test-go
 
+  # Builds the images, starts the Compose stack and checks it from outside. It needs no secret.
+  smoke:
+    name: smoke
+    needs: changes
+    if: >-
+      needs.changes.outputs.java == 'true' || needs.changes.outputs.go == 'true' ||
+      needs.changes.outputs.contracts == 'true' || needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the stack
+        run: make up
+      - name: Check the running stack
+        run: make smoke
+      - name: Show the containers and their logs
+        if: failure()
+        run: make ps logs
+      - name: Remove the stack
+        if: always()
+        run: make down
+
   # Every area job must be listed in "needs". A skipped job passes: its area did not change.
   gate:
     name: gate
-    needs: [changes, docs, contracts, java, go]
+    needs: [changes, docs, contracts, java, go, smoke]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
