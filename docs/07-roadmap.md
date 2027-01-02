@@ -79,8 +79,7 @@ What proves each item: [the results](handover/M2-results.md#definition-of-done).
 - [x] Promises I1 to I4 ([the promises](00-problem.md#the-promises)) hold under a concurrent load test. On a laptop in
       Docker, with 1, 8 and 32 clients.
 - [x] A repeated key gets the same answer, including a refusal.
-- [x] Entries are stored by month, and a key or bank reference stays unique across the months. A test covers the key.
-      The bank reference rests on the primary key of an unpartitioned table, with no test over two months.
+- [x] Entries are stored by month, and a key or bank reference stays unique across the months.
 - [x] The trial-balance check reports no difference during the load test.
 - [x] The benchmark numbers and the chosen hot-account strategy are written up, and ADR-0007 is amended. The target of
       300 entries a second is not shown to be met.

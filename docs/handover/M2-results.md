@@ -38,10 +38,23 @@ The wrap-up adds the [postmortem](../postmortems/2027-01-02-reversed-lock-order.
 | 9 | A tenant unit of work cannot see another marketplace's rows | `JournalDatabaseIntegrationTest.theTenantRoleSeesItsMarketplaceOnlyAndNothingWithoutTheSetting`, `theTenantUnitOfWorkSeesItsMarketplaceOnlyAndLeavesNoSettingBehind`; `TokenAcceptanceTest.aTenantTokenSeesItsOwnMarketplaceOnly` | Integration; `java` | passes |
 | 10 | No token, expired, wrong audience or not on the allow-list: refused | `TokenAcceptanceTest.aCallWithoutATokenIsRefusedByEveryMethod`, `anExpiredTokenIsRefused`, `theWrongAudienceIsRefused`, `edgeApiMayNotPostOrOpenAnAccount`, `paymentsMayNotQuery` | Integration; `java` | passes |
 | 11 | A repeat in the next month returns the same entry | `PostingAcceptanceTest.acceptance11_aRepeatInTheNextMonthReturnsTheSameEntry` | Integration; `java` | passes |
-| 12 | Trial balance zero during the 32-client run; the checker passes after it | `ScheduledJobsIntegrationTest.acceptance12_theTrialBalanceStaysAtZeroDuringThe32ClientRun` | Integration; `java` | passes. The test recomputes the promises itself. The Go checker ran after the benchmark and the game day, not after this test |
+| 12 | Trial balance zero during the 32-client run; the checker passes after it | `ScheduledJobsIntegrationTest.acceptance12_theTrialBalanceStaysAtZeroDuringThe32ClientRun` | Integration; `java` | passes, without the Go checker: see [below](#test-12-and-the-invariant-checker) |
 | 13 | Mutation score at or above 85 % | `make mutation` | CI workflow `mutation` | passes: 99.5 % |
 | 14 | Every posting writes one outbox row with a `seq` and a trace context | `PostingAcceptanceTest.acceptance14_everyPostingWritesOneOutboxRowWithASeqAndATraceContext` | Integration; `java` | passes |
 | 15 | `make up`, `smoke`, `trace-check`, `e2e` still pass | The [full local check](#the-full-local-check) | CI job `smoke` | passes locally, `smoke` on the second attempt |
+
+## Test 12 and the invariant checker
+
+What proves test 12 today:
+
+- `ScheduledJobsIntegrationTest.acceptance12_theTrialBalanceStaysAtZeroDuringThe32ClientRun` keeps the trial balance
+  at zero while 32 clients post 640 entries. It then recomputes the promises in Java, from the rows.
+- `make bench` runs the Go checker once, after the steps with 1, 8 and 32 clients. In the
+  [deep dive](../deep-dives/hot-accounts.md#after-the-change) it passed after the baseline, on 32,518 entries, and
+  after each later run. With 32 clients the two runs of the final code posted 143.9 and 138.8 entries a second.
+- The CI job `smoke` runs `make invariants` after `make smoke` and `make trace-check`. That run has no 32 clients.
+
+No automated test runs the Go checker after the 32-client Java test.
 
 ## Definition of done
 
@@ -51,7 +64,7 @@ The items of [the roadmap](../07-roadmap.md#milestone-2-ledger-core-about-15-wee
 |---|---|---|
 | I1 to I4 hold under a concurrent load test | Done | Tests 7 and 12; `PostingPropertiesTest`; the invariant checker passed after each benchmark run and after the game day's runs |
 | A repeated key gets the same answer, including a refusal | Done | Tests 2, 3, 4; `PostingConcurrencyTest.manyCallsWithOneKeyMakeOneEntry` |
-| Entries stored by month; a key or bank reference stays unique across months | Done, in part by schema only | Test 11 covers the key. The bank reference is the primary key of the unpartitioned `bank_movements`. No test posts one reference in two months |
+| Entries stored by month; a key or bank reference stays unique across months | Done | Test 11; `UniqueAcrossMonthsTest.aBankReferenceRecordedInOneMonthIsRefusedASecondRecordingInTheNextMonth` and `anIdempotencyKeyReplayedInTheNextMonthGetsTheFirstAnswerAndMakesNoSecondEntry` |
 | The trial balance reports no difference during the load test | Done | Test 12; the gauge stayed 0 during the game day's runs |
 | Benchmark and strategy written up; ADR-0007 amended | Done | [Deep dive](../deep-dives/hot-accounts.md); [amendment](../adr/0007-double-entry-ledger-with-stored-balances.md#amendment-milestone-2) |
 | Mutation score meets the threshold | Done | Test 13 |
@@ -86,8 +99,10 @@ Run on 2027-01-02 on `origin/main`'s code (commit `febcc87`), from an empty stac
 | `make invariants` | passed |
 | `make down` | done |
 
-- The 504 was the first request after the start. A cold ledger on a busy machine is the likely cause (inferred). It
-  was not investigated further.
+- The stack started from empty and `make up` reported it healthy. `make smoke` then asked for the balance of the bank
+  safeguarding account, its first request, and got 504 with code `DEADLINE_EXCEEDED`, "The request took too long."
+  The same command on the same stack then passed.
+- A cold ledger on a busy machine is the likely cause (inferred). It was not investigated further.
 - Elsewhere on the same day, `make up` failed once on a download of the OpenTelemetry agent, and once because
   containers were not healthy in time while the load average was above 60. The agent's download is fixed here. The
   other is not.
@@ -126,15 +141,16 @@ The brief was changed in the same pull requests where the code needed it. Agains
 - A standby: the cost of a commit that waits for it, and what `COMMIT` answers when that wait is interrupted. There is
   no replication yet (milestone 5).
 - More than one instance of `ledger` under load. The leader lock has tests, but the stack runs one instance.
-- A bank reference used in two months, by a test.
+- The Go invariant checker after the 32-client run of test 12, by an automated test. The two-instance end-to-end run of
+  [milestone 3a-1](M3a-1.md) runs the checker last, and is meant to close this.
 - The `RESOURCE_BUSY` detail code as a caller receives it under a real deadlock. The load tool does not print it.
 - The nightly mutation run and its on-demand button were not checked from this machine.
 - The cause of the slow first request after a start.
 
 ## Open
 
-- `edge-api` turns `RESOURCE_EXHAUSTED` from the ledger into 500 `INTERNAL`. It should be 503 `OVERLOADED`. It is in
-  slice 1 of [M3a-1](M3a-1.md#how-the-work-lands).
+- On milestone 2's code, `edge-api` turns `RESOURCE_EXHAUSTED` from the ledger into 500 `INTERNAL`. It should be 503
+  `OVERLOADED`. It is fixed in the first slice of [M3a-1](M3a-1.md#how-the-work-lands), pull request #34.
 - The Gradle distribution is downloaded during an image build with a 10 s connect timeout and no retry. It timed out
   in local builds.
 - No deadlock counter or alert ([action items](../postmortems/2027-01-02-reversed-lock-order.md#action-items)).
