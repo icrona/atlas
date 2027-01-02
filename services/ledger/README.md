@@ -69,10 +69,17 @@ Roles: `payments` carries `service` or a user's role (the five console roles, `m
 
 - One transaction of the platform unit of work. Locks are taken in one order: the key (an advisory lock), the accounts in
   ascending id order, then the bank reference.
+- The accounts are locked until the commit, so little happens in between. The posting makes four round trips to the
+  database after the statement that locks them: the bank reference's row (with its savepoint), one statement that writes
+  everything, and the two that end the transaction (`SET LOCAL statement_timeout = 0`, then `COMMIT`).
+- The one statement is made of data-modifying common table expressions: balances, entry, postings, bank net, answer,
+  event. Their order is the order of its table locks, which making a month relies on
+  ([why](#making-a-month-while-posting)). [The measurements](../../docs/deep-dives/hot-accounts.md).
+- An entry has two to 100 postings. One statement writes it under the account locks, and a statement has 5 seconds.
 - A stored answer is returned after `confirmed_at` is written and committed.
 - Too little money is stored as the key's answer. No other refusal is stored, and none leaves a row behind.
-- Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is read after
-  the locks are held.
+- Entry, account, posting and event ids are UUID version 7, made from the database's clock. An entry's is made from a
+  reading taken once its accounts are locked, by the statement that locks them.
 - An entry's id is also above `last_entry_id` of each of its accounts. After the clock steps back, the time in an id can
   be ahead of `created_at`.
 - A reversal points at a recording with the same bank reference and, unless that has none, the same marketplace.
@@ -188,7 +195,7 @@ make mutation
 - It fails when less than 85 % of the mutants are killed ([the brief](../../docs/handover/M2.md#tests)). The threshold
   is `mutationThreshold` in [`build.gradle.kts`](build.gradle.kts).
 - Measured on an Intel laptop with other work running: 40 to 75 seconds, with the dependencies downloaded.
-- Measured score: 99.5 %. 210 of 211 mutants are killed.
+- Measured score: 99.5 %. 241 of 242 mutants are killed.
 
 ### Reading the result
 

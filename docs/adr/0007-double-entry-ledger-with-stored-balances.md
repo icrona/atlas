@@ -1,6 +1,6 @@
 # ADR-0007: Double-entry ledger with stored balances
 
-- Status: Accepted
+- Status: Accepted, amended in milestone 2 ([below](#amendment-milestone-2))
 - Date: 2026-12-31
 
 ## Context
@@ -70,6 +70,28 @@ How the choice will be made, in milestone 2, on one PostgreSQL server:
 - Record entries per second, 99th percentile latency and lock wait time. Run the invariant checker after each run.
 - Choose the simplest candidate that sustains twice the target with the 99th percentile under 150 ms. If the baseline
   does, keep the baseline.
+
+## Amendment (milestone 2)
+
+- Date: 2027-01-02
+- Measurements: [hot accounts](../deep-dives/hot-accounts.md)
+
+**Decision.** Keep candidate 1, the stored balance under a row lock, and hold the lock for less time. A posting now
+makes four round trips to the database after the statement that locks the accounts, where it made twelve.
+
+**This differs from the milestone brief**, which says: if the baseline misses twice the target, build candidate 2.
+Candidate 2 is not built in this milestone, because:
+
+1. The machine cannot judge the rule. Before the change, with no hot account at all, it posted about 267 entries a
+   second with 8 clients. The rule asks for 600. A laptop result must not be used to claim or to refute it.
+2. Holding the lock for less time is the simplest change, and its effect is measured.
+3. Candidate 2 removes the row lock that orders entry ids on `BANK_SAFEGUARDING`. Paging by account without gaps relies
+   on that order, and so does reconciliation, which reads that account. Candidate 2 first needs another ordering rule for
+   that account.
+
+**Not claimed.** The target of 300 entries a second is not shown to be met.
+
+**Opened again** in milestone 5, with the benchmark on the reference topology with a standby.
 
 ## Consequences
 

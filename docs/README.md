@@ -19,5 +19,5 @@ Read in this order.
 | [`adr/`](adr/) | One file per architecture decision | Design written |
 | [`spikes/`](spikes/) | Notes on short experiments that inform the design | From Phase 0 |
 | [`handover/`](handover/) | The brief each milestone is built from. [Milestone 1](handover/M1.md) and [its results](handover/M1-results.md), [milestone 2](handover/M2.md), milestone 3a in two parts: [the money path](handover/M3a-1.md) and [people and the consoles](handover/M3a-2.md) | From milestone 1 |
-| `deep-dives/` | Walkthroughs of the hard problems, with measurements | From milestone 2 |
+| `deep-dives/` | Walkthroughs of the hard problems, with measurements. [The hot account](deep-dives/hot-accounts.md) | From milestone 2 |
 | `postmortems/` | Write-ups of the game days (scripted failure drills) | From milestone 2 |

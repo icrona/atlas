@@ -1,0 +1,150 @@
+{
+  "tool": "loadgen",
+  "go_version": "go1.27.5",
+  "platform": "linux/amd64",
+  "cpus": 4,
+  "ledger_address": "ledger:9090",
+  "started_at": "2027-01-02T12:09:04.697530672Z",
+  "ended_at": "2027-01-02T12:12:35.405887637Z",
+  "settings": {
+    "marketplaces": 4,
+    "sellers_per_marketplace": 25,
+    "clients": [
+      1,
+      8,
+      32
+    ],
+    "count": 0,
+    "retries": 1,
+    "hot_share": 1,
+    "replay_share": 0,
+    "refusal_share": 0,
+    "duration_seconds": 60,
+    "warmup_seconds": 10,
+    "deadline_seconds": 3
+  },
+  "method": "Closed loop: a client sends its next call only after the answer to the one before. While the ledger is slow, fewer calls are sent, so slow periods are under-represented in the percentiles (coordinated omission). They describe the latency at this number of clients, not at a fixed arrival rate.",
+  "balance_check": "Not checked here: payments may not read balances. Every answer is checked against its request and every replay against its first answer. Run invariant-checker after the run.",
+  "steps": [
+    {
+      "clients": 1,
+      "started_at": "2027-01-02T12:09:08.378496928Z",
+      "ended_at": "2027-01-02T12:10:17.312560569Z",
+      "interrupted": false,
+      "measured_seconds": 60.012150292,
+      "entries_per_second": 67.85292611891,
+      "counts": {
+        "posted": 4072,
+        "replayed": 0,
+        "refused": 0,
+        "retried": 0,
+        "shed": 0,
+        "failed": 0
+      },
+      "hot_share_of_posted": 1,
+      "latency_ms": {
+        "samples": 4072,
+        "p50": 14.463,
+        "p90": 16.231,
+        "p99": 19.151,
+        "p999": 48.287,
+        "max": 52.735
+      },
+      "lock_waits": {
+        "samples": 600,
+        "failed_samples": 0,
+        "interval_ms": 100.01911613166666,
+        "active_sessions_mean": 0.26666666666666666,
+        "waiting_sessions_mean": 0,
+        "waiting_sessions_max": 0,
+        "estimated_wait_seconds": 0,
+        "estimated_wait_ms_per_posted_entry": 0,
+        "waiting_samples_by_event": {}
+      },
+      "errors": 0
+    },
+    {
+      "clients": 8,
+      "started_at": "2027-01-02T12:10:17.312746335Z",
+      "ended_at": "2027-01-02T12:11:26.279798441Z",
+      "interrupted": false,
+      "measured_seconds": 60.048176849,
+      "entries_per_second": 132.59353435528314,
+      "counts": {
+        "posted": 7962,
+        "replayed": 0,
+        "refused": 0,
+        "retried": 0,
+        "shed": 0,
+        "failed": 0
+      },
+      "hot_share_of_posted": 1,
+      "latency_ms": {
+        "samples": 7962,
+        "p50": 59.743,
+        "p90": 70.911,
+        "p99": 110.591,
+        "p999": 141.567,
+        "max": 168.831
+      },
+      "lock_waits": {
+        "samples": 600,
+        "failed_samples": 0,
+        "interval_ms": 100.079488375,
+        "active_sessions_mean": 6.166666666666667,
+        "waiting_sessions_mean": 5.503333333333333,
+        "waiting_sessions_max": 6,
+        "estimated_wait_seconds": 330.46247061425,
+        "estimated_wait_ms_per_posted_entry": 41.50495737430922,
+        "waiting_samples_by_event": {
+          "transactionid": 609,
+          "tuple": 2693
+        }
+      },
+      "errors": 0
+    },
+    {
+      "clients": 32,
+      "started_at": "2027-01-02T12:11:26.280030935Z",
+      "ended_at": "2027-01-02T12:12:35.405558274Z",
+      "interrupted": false,
+      "measured_seconds": 60.212106011,
+      "entries_per_second": 143.94115360151406,
+      "counts": {
+        "posted": 8667,
+        "replayed": 0,
+        "refused": 0,
+        "retried": 0,
+        "shed": 3,
+        "failed": 0
+      },
+      "hot_share_of_posted": 1,
+      "latency_ms": {
+        "samples": 8667,
+        "p50": 220.287,
+        "p90": 249.087,
+        "p99": 299.263,
+        "p999": 333.823,
+        "max": 360.959
+      },
+      "lock_waits": {
+        "samples": 602,
+        "failed_samples": 0,
+        "interval_ms": 100.01965314285714,
+        "active_sessions_mean": 6.039867109634551,
+        "waiting_sessions_mean": 5.475083056478406,
+        "waiting_sessions_max": 6,
+        "estimated_wait_seconds": 329.66477675885716,
+        "estimated_wait_ms_per_posted_entry": 38.03678051907894,
+        "waiting_samples_by_event": {
+          "transactionid": 721,
+          "tuple": 2575
+        }
+      },
+      "errors": 0
+    }
+  ],
+  "errors": 0,
+  "interrupted": false,
+  "ok": true
+}

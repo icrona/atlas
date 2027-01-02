@@ -1,0 +1,45 @@
+One representative PostEntry transaction (pay-in, one client) from the PostgreSQL statement log with
+log_min_duration_statement = 0: the one whose time under the account locks is closest to the mean of its run.
+One line for each logged step. Times are ms from the start of the transaction (the log has whole milliseconds).
+Statements are cut to 160 characters. Parameter lines are left out.
+
+   end_ms  server_ms  phase    statement
+      0.1      0.052  statement BEGIN
+      0.1      0.041  bind     SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+      0.1      0.033  execute  SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+      1.1      0.047  bind     select "ledger"."entry_answers"."request_hash", "ledger"."entry_answers"."entry_id", "ledger"."entry_answers"."refusal" from "ledger"."entry_answers" where "led
+      1.1      0.168  execute  select "ledger"."entry_answers"."request_hash", "ledger"."entry_answers"."entry_id", "ledger"."entry_answers"."refusal" from "ledger"."entry_answers" where "led
+      2.1      0.087  bind     select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts"."balance_minor", "ledger"."accounts"."cur
+      2.1      0.234  execute  select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts"."balance_minor", "ledger"."accounts"."cur
+      3.1      0.062  bind     SAVEPOINT bank_net
+      3.1      0.030  execute  SAVEPOINT bank_net
+      3.1      0.038  bind     insert into "ledger"."bank_movements" ("bank_reference", "net_minor") values ($1, $2) on conflict do nothing
+      3.1      0.109  execute  insert into "ledger"."bank_movements" ("bank_reference", "net_minor") values ($1, $2) on conflict do nothing
+      4.1      0.049  bind     select "ledger"."bank_movements"."net_minor" from "ledger"."bank_movements" where "ledger"."bank_movements"."bank_reference" = $1 for update
+      4.1      0.156  execute  select "ledger"."bank_movements"."net_minor" from "ledger"."bank_movements" where "ledger"."bank_movements"."bank_reference" = $1 for update
+      4.1      0.053  bind     select clock_timestamp()
+      4.1      0.040  execute  select clock_timestamp()
+      5.1      0.099  parse    update "ledger"."accounts" set "balance_minor" = 31090000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc85
+      5.1      0.091  bind     update "ledger"."accounts" set "balance_minor" = 31090000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc85
+      6.1      0.113  execute  update "ledger"."accounts" set "balance_minor" = 31090000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc85
+      6.1      0.167  parse    update "ledger"."accounts" set "balance_minor" = 380000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc8501
+      6.1      0.067  bind     update "ledger"."accounts" set "balance_minor" = 380000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc8501
+      6.1      0.091  execute  update "ledger"."accounts" set "balance_minor" = 380000, "version" = ("ledger"."accounts"."version" + 1), "last_entry_id" = cast('01a2d61c-7089-7d4f-933d-fc8501
+      7.1      0.042  bind     insert into "ledger"."journal_entries" ("id", "idempotency_key", "request_hash", "marketplace_id", "kind", "reference", "bank_reference", "reverses_entry_id", "
+      7.1      0.097  execute  insert into "ledger"."journal_entries" ("id", "idempotency_key", "request_hash", "marketplace_id", "kind", "reference", "bank_reference", "reverses_entry_id", "
+      8.1      0.081  parse    insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+      8.1      0.046  bind     insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+      8.1      0.474  execute  insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+      8.1      0.067  parse    insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+      8.1      0.059  bind     insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+      9.1      0.509  execute  insert into "ledger"."postings" ("entry_id", "id", "marketplace_id", "account_id", "side", "amount_minor", "currency") values (cast('01a2d61c-7089-7d4f-933d-fc8
+     10.1      0.046  bind     update "ledger"."bank_movements" set "net_minor" = $1 where "ledger"."bank_movements"."bank_reference" = $2
+     10.1      0.207  execute  update "ledger"."bank_movements" set "net_minor" = $1 where "ledger"."bank_movements"."bank_reference" = $2
+     10.1      0.042  bind     insert into "ledger"."entry_answers" ("idempotency_key", "request_hash", "entry_id") values ($1, $2, cast($3 as uuid))
+     10.1      0.074  execute  insert into "ledger"."entry_answers" ("idempotency_key", "request_hash", "entry_id") values ($1, $2, cast($3 as uuid))
+     11.1      0.040  bind     insert into "ledger"."outbox" ("event_id", "aggregate_version", "payload", "trace_context") values (cast($1 as uuid), $2, $3, $4)
+     11.1      0.078  execute  insert into "ledger"."outbox" ("event_id", "aggregate_version", "payload", "trace_context") values (cast($1 as uuid), $2, $3, $4)
+     12.1      0.037  bind     SET LOCAL statement_timeout = 0
+     12.1      0.040  execute  SET LOCAL statement_timeout = 0
+     12.1      0.026  bind     COMMIT
+     13.1      0.958  execute  COMMIT

@@ -1,0 +1,23 @@
+One representative PostEntry transaction (pay-in, one client) from the PostgreSQL statement log with
+log_min_duration_statement = 0: the one whose time under the account locks is closest to the mean of its run.
+One line for each logged step. Times are ms from the start of the transaction (the log has whole milliseconds).
+Statements are cut to 160 characters. Parameter lines are left out.
+
+   end_ms  server_ms  phase    statement
+      0.1      0.050  statement BEGIN
+      1.1      0.065  bind     SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+      1.1      0.038  execute  SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+      1.1      0.047  bind     select "ledger"."entry_answers"."request_hash", "ledger"."entry_answers"."entry_id", "ledger"."entry_answers"."refusal" from "ledger"."entry_answers" where "led
+      2.1      0.077  execute  select "ledger"."entry_answers"."request_hash", "ledger"."entry_answers"."entry_id", "ledger"."entry_answers"."refusal" from "ledger"."entry_answers" where "led
+      2.1      0.211  bind     select "locked".*, clock_timestamp() from (select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts
+      3.1      0.174  execute  select "locked".*, clock_timestamp() from (select "ledger"."accounts"."id", "ledger"."accounts"."marketplace_id", "ledger"."accounts"."type", "ledger"."accounts
+      3.1      0.072  bind     SAVEPOINT bank_net
+      4.1      0.038  execute  SAVEPOINT bank_net
+      4.1      0.041  bind     INSERT INTO ledger.bank_movements AS movement (bank_reference, net_minor) VALUES ($1, 0) ON CONFLICT (bank_reference) DO UPDATE SET net_minor = movement.net_min
+      4.1      0.121  execute  INSERT INTO ledger.bank_movements AS movement (bank_reference, net_minor) VALUES ($1, 0) ON CONFLICT (bank_reference) DO UPDATE SET net_minor = movement.net_min
+      7.1      0.061  bind     with "balances" as (update "ledger"."accounts" set "balance_minor" = "change"."balance_minor", "version" = ("ledger"."accounts"."version" + $1), "last_entry_id"
+      8.1      1.306  execute  with "balances" as (update "ledger"."accounts" set "balance_minor" = "change"."balance_minor", "version" = ("ledger"."accounts"."version" + $1), "last_entry_id"
+      9.1      0.035  bind     SET LOCAL statement_timeout = 0
+      9.1      0.036  execute  SET LOCAL statement_timeout = 0
+      9.1      0.026  bind     COMMIT
+     10.1      0.935  execute  COMMIT
