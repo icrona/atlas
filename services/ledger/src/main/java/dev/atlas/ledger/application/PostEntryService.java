@@ -53,8 +53,9 @@ public final class PostEntryService implements PostEntry {
 
     private PostResult post(LedgerSession session, Caller caller, JournalEntry entry, Optional<String> traceparent) {
         var answers = session.answers();
-        // Two calls with one key run one after the other. The second then finds the answer of the first, and never
-        // reaches the balances: without the lock it would decide again, on balances the first has already changed.
+        // Two calls with one key run one after the other, and the second finds the answer of the first. The unique key
+        // on the answer is not enough for that. Without this lock the second call decides again, on what the first has
+        // changed, and the net rule can refuse it before it ever reaches the unique key.
         answers.lockKey(entry.key());
         var stored = answers.find(entry.key());
         var early = PostingDecision.answerWithoutPosting(caller, entry, stored);
