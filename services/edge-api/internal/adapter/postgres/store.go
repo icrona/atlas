@@ -36,7 +36,7 @@ type Store struct {
 }
 
 // Open returns a store. It does not connect yet, so that edge-api starts while the database is away.
-func Open(ctx context.Context, databaseURL, user, password string, poolSize int) (*Store, error) {
+func Open(ctx context.Context, databaseURL, user, password string, poolSize int32) (*Store, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The message of the parser can repeat the URL, and with it a password written into it.
@@ -46,7 +46,7 @@ func Open(ctx context.Context, databaseURL, user, password string, poolSize int)
 	config.ConnConfig.Password = password
 	config.ConnConfig.ConnectTimeout = connectTimeout
 	config.ConnConfig.RuntimeParams["application_name"] = "edge-api"
-	config.MaxConns = int32(poolSize) //nolint:gosec // The configuration bounds it.
+	config.MaxConns = poolSize
 	probeConfig := config.Copy()
 	probeConfig.MaxConns = 1
 	pool, err := pgxpool.NewWithConfig(ctx, config)

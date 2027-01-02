@@ -128,3 +128,21 @@ func committed(t *testing.T, file, prefix string) string {
 	t.Fatalf("no %s in %s", prefix, file)
 	return ""
 }
+
+func TestSlice8ThePoolSizeIsBounded(t *testing.T) {
+	load := func(size string) (Config, error) {
+		return Load(env(map[string]string{
+			ProfileVar: "ci", LedgerAddrVar: "ledger:9090", DBURLVar: "postgres://postgres/edge", DBPoolSizeVar: size,
+		}))
+	}
+	for _, size := range []string{"0", "-1", "51", "2147483648", "4294967297", "many"} {
+		if _, err := load(size); err == nil || !strings.Contains(err.Error(), DBPoolSizeVar) {
+			t.Errorf("%s: %v", size, err)
+		}
+	}
+	for size, want := range map[string]int32{"1": 1, "50": 50} {
+		if got, err := load(size); err != nil || got.Store.PoolSize != want {
+			t.Errorf("%s: %+v, %v", size, got.Store, err)
+		}
+	}
+}

@@ -73,7 +73,7 @@ type Store struct {
 	URL      string
 	User     string
 	Password string
-	PoolSize int
+	PoolSize int32
 	// KMSKeyID encrypts the secrets of API keys.
 	KMSKeyID string
 	// TokenSecretID and BankSecretID name secrets in Secrets Manager.
@@ -208,11 +208,12 @@ func loadStore(getenv func(string) string, profile Profile) (Store, error) {
 			"%s is empty or a committed development password: only local and ci may use one", DBPasswordVar))
 	}
 	if v := getenv(DBPoolSizeVar); v != "" {
-		n, err := strconv.Atoi(v)
+		// Parsed at the width the pool takes, so that no large number wraps into the range.
+		n, err := strconv.ParseInt(v, 10, 32)
 		if err != nil || n < 1 || n > 50 {
 			problems = append(problems, fmt.Errorf("%s is %q: it must be a number from 1 to 50", DBPoolSizeVar, v))
 		}
-		s.PoolSize = n
+		s.PoolSize = int32(n)
 	}
 	return s, errors.Join(problems...)
 }
