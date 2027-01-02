@@ -63,7 +63,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 | Role | Used by | May |
 |---|---|---|
 | `ledger_migrator` | The migration step only | Owns the `ledger` database and schema |
-| `ledger_tenant` | The service, for work of one marketplace | Read accounts. Read and insert journal rows. One marketplace only. |
+| `ledger_tenant` | The service, for work of one marketplace | Read accounts and journal rows of that marketplace. No writes. |
 | `ledger_platform` | The service, for all other work | Read and insert. Update only balances, bank nets and `confirmed_at`. Create partitions. |
 | `ledger_checker` | The invariant checker | Read |
 
@@ -80,8 +80,7 @@ Four roles ([architecture, section 4.6](../../docs/03-architecture.md#46-databas
 - `accounts`, `journal_entries` and `postings` have `FORCE ROW LEVEL SECURITY`.
 - `ledger_tenant` sees rows of the marketplace in `atlas.marketplace_id`, which each transaction sets for itself.
   Without it, it sees no row.
-- With it, it also reads the platform's accounts, because a marketplace's entries touch them. It does not see entries
-  or postings without a marketplace.
+- It never sees a row without a marketplace, so no platform account and no balance of `BANK_SAFEGUARDING`.
 - A posting repeats its entry's `marketplace_id`, so the policy needs no join.
 - `ledger_migrator` has no policy, so it sees no row. A migration that changes rows turns `FORCE` off and on again.
 

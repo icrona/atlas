@@ -5,10 +5,9 @@
 /* [jooq ignore start] */
 GRANT USAGE ON SCHEMA ledger TO ledger_tenant, ledger_checker;
 
--- Tenant: work for one marketplace. It has no right on entry_answers, bank_movements or outbox: they have no
--- marketplace column to filter on, and posting is platform work.
-GRANT SELECT ON ledger.accounts TO ledger_tenant;
-GRANT SELECT, INSERT ON ledger.journal_entries, ledger.postings TO ledger_tenant;
+-- Tenant: reads the rows of one marketplace, and writes nothing, because posting is platform work. It has no right on
+-- entry_answers, bank_movements or outbox: they have no marketplace column to filter on.
+GRANT SELECT ON ledger.accounts, ledger.journal_entries, ledger.postings TO ledger_tenant;
 
 -- Platform: posting, opening accounts, the trial balance, the schedulers. It can already read accounts (V1).
 GRANT INSERT ON ledger.accounts TO ledger_platform;
@@ -47,15 +46,12 @@ CREATE POLICY checker_reads ON ledger.postings FOR SELECT TO ledger_checker USIN
 
 -- The tenant's marketplace is the setting atlas.marketplace_id, set for one transaction. A session that has used it
 -- once reads '' afterwards, not null, hence nullif. With no marketplace the comparison is null, and no row passes.
--- A tenant also sees the platform's accounts, because its entries touch them (BANK_SAFEGUARDING), but only once it
--- has named a marketplace. It does not see entries or postings that have no marketplace.
+-- A row without a marketplace (a platform account, or an entry on platform accounts alone) matches no setting, so a
+-- tenant never sees one. That keeps the balance of BANK_SAFEGUARDING out of tenant scope.
 CREATE POLICY tenant_reads ON ledger.accounts FOR SELECT TO ledger_tenant
-    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid
-        OR (marketplace_id IS NULL AND nullif(current_setting('atlas.marketplace_id', true), '') IS NOT NULL));
-CREATE POLICY tenant_rows ON ledger.journal_entries TO ledger_tenant
-    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid)
-    WITH CHECK (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid);
-CREATE POLICY tenant_rows ON ledger.postings TO ledger_tenant
-    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid)
-    WITH CHECK (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid);
+    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid);
+CREATE POLICY tenant_reads ON ledger.journal_entries FOR SELECT TO ledger_tenant
+    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid);
+CREATE POLICY tenant_reads ON ledger.postings FOR SELECT TO ledger_tenant
+    USING (marketplace_id = nullif(current_setting('atlas.marketplace_id', true), '')::uuid);
 /* [jooq ignore stop] */

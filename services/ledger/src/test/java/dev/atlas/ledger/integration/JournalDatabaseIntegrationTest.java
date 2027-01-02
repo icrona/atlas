@@ -143,9 +143,7 @@ class JournalDatabaseIntegrationTest {
             assertThat(ids(connection, "SELECT entry_id FROM ledger.postings"))
                     .contains(ENTRY_A)
                     .doesNotContain(ENTRY_B, PLATFORM_ENTRY);
-            assertThat(ids(connection, "SELECT id FROM ledger.accounts"))
-                    .contains(ACCOUNT_A, UUID.fromString(BANK_SAFEGUARDING_ID))
-                    .doesNotContain(ACCOUNT_B);
+            assertThat(ids(connection, "SELECT id FROM ledger.accounts")).containsExactly(ACCOUNT_A);
             connection.commit();
             connection.setAutoCommit(true);
 
@@ -154,16 +152,33 @@ class JournalDatabaseIntegrationTest {
         }
     }
 
+    // Its own marketplace is set, so it is the missing right that refuses, not a policy.
     @Test
-    void theTenantRoleCannotInsertForAnotherMarketplace() throws SQLException {
+    void theTenantRoleCannotInsertAJournalRow() throws SQLException {
         try (var connection = connect("ledger_tenant")) {
             connection.setAutoCommit(false);
-            setMarketplace(connection, MARKETPLACE_A);
-
-            assertThatThrownBy(() -> insertEntry(connection, idIn(THIS_MONTH), MARKETPLACE_B, ACCOUNT_B))
-                    .hasMessageContaining("row-level security");
-            connection.rollback();
+            for (var table : List.of("journal_entries", "postings")) {
+                setMarketplace(connection, MARKETPLACE_A);
+                assertThatThrownBy(() -> {
+                            try (var statement = connection.createStatement()) {
+                                statement.execute("INSERT INTO ledger." + table + " DEFAULT VALUES");
+                            }
+                        })
+                        .isInstanceOfSatisfying(
+                                SQLException.class,
+                                e -> assertThat(e.getSQLState()).isEqualTo("42501"));
+                connection.rollback();
+            }
         }
+    }
+
+    @Test
+    void theTenantUnitOfWorkCannotSeeAPlatformAccount() {
+        var tenant = ledger.getBean(TenantUnitOfWork.class);
+        var bank = UUID.fromString(BANK_SAFEGUARDING_ID);
+
+        assertThat(tenant.<Boolean>execute(MARKETPLACE_A, session -> sees(session, bank)))
+                .isFalse();
     }
 
     @Test
