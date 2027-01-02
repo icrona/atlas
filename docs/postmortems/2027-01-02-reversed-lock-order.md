@@ -133,7 +133,7 @@ Reports: defect [few](data/2027-01-02-reversed-lock-order/load-defect-few-seller
 | The other five | Pass |
 
 So the defect would not pass the `java` job of the pull-request workflow. That is inferred from the local run: the
-branch was never pushed. The class took about 16 minutes with the defect.
+branch was never pushed. The class took about 15 minutes with the defect and 92 seconds without it.
 
 The assertion matters. The posters in the tests retry, so without it three of the five would have passed.
 
@@ -213,7 +213,7 @@ The owner milestone is a proposal. No brief holds these yet.
 | Name the SQLSTATE in the ledger's "gave up waiting" log line | 5 |
 | Collect PostgreSQL's log, or export `pg_stat_database.deadlocks` | 5 |
 | Alert on `ABORTED` and `RESOURCE_EXHAUSTED` rates of the ledger | 5 |
-| `payments` counts the `ABORTED` answers it repeats, so that its retries hide nothing | 3a |
+| `payments` counts the ledger's `ABORTED` answers, so that claim recovery hides nothing | 3a |
 | The load tool counts failures by status and prints the detail code | 5, with the load tests |
 
 ## Lessons
