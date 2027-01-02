@@ -63,7 +63,8 @@ final class JooqAccountRepository implements AccountRepository {
                         ACCOUNTS.LAST_ENTRY_ID)
                 .from(ACCOUNTS)
                 .where(ACCOUNTS.ID.in(ids.stream().map(AccountId::value).toList()))
-                .orderBy(ACCOUNTS.ID)
+                // DELIBERATE DEFECT, game day only, never merge: the caller's order decides the lock order.
+                .orderBy(ids.getFirst().compareTo(ids.getLast()) <= 0 ? ACCOUNTS.ID.asc() : ACCOUNTS.ID.desc())
                 .forUpdate()
                 .asTable("locked");
         // The clock is read outside the subquery, which locks. PostgreSQL does not merge a locking subquery into the
@@ -85,6 +86,10 @@ final class JooqAccountRepository implements AccountRepository {
                         .orElse(Owner.PLATFORM),
                 Optional.ofNullable(row.get(ACCOUNTS.LAST_ENTRY_ID.getName(), UUID.class))
                         .map(EntryId::new)));
+        // DELIBERATE DEFECT, game day only, never merge: hand them back ascending, so the domain's guard stays quiet.
+        accounts = accounts.stream()
+                .sorted(java.util.Comparator.comparing(Account::id))
+                .toList();
         var lockedAt = rows.isEmpty()
                 ? Optional.<Instant>empty()
                 : Optional.of(rows.getLast()

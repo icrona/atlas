@@ -68,7 +68,11 @@ public final class PostEntryService implements PostEntry {
         // Before any lock and before the decision, so that a wrong pointer never becomes a stored refusal.
         entry.reversesEntryId().ifPresent(id -> checkReversed(session, entry, id));
 
-        var locked = session.accounts().lock(entry.accountsInLockOrder());
+        // DELIBERATE DEFECT, game day only, never merge: half the keys lock their accounts in descending id order.
+        var order = entry.key().value().hashCode() % 2 == 0
+                ? entry.accountsInLockOrder()
+                : entry.accountsInLockOrder().reversed();
+        var locked = session.accounts().lock(order);
         var accounts = locked.accounts();
         var bankNet = lockBankNet(session, entry, accounts);
 
