@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: design. Nothing described here is built yet.
+> Status: milestones 1 and 2 are built. The later ones are not.
 
 What is built in which order, and how do we know each step is finished?
 
@@ -74,12 +74,17 @@ drills in `ops/`) and postmortems (in `docs/postmortems/`).
 
 **Definition of done**
 
-- [ ] Promises I1 to I4 ([the promises](00-problem.md#the-promises)) hold under a concurrent load test.
-- [ ] A repeated key gets the same answer, including a refusal.
-- [ ] Entries are stored by month, and a key or bank reference stays unique across the months.
-- [ ] The trial-balance check reports no difference during the load test.
-- [ ] The benchmark numbers and the chosen hot-account strategy are written up, and ADR-0007 is amended.
-- [ ] The mutation score meets the threshold set in this milestone's brief.
+What proves each item: [the results](handover/M2-results.md#definition-of-done).
+
+- [x] Promises I1 to I4 ([the promises](00-problem.md#the-promises)) hold under a concurrent load test. On a laptop in
+      Docker, with 1, 8 and 32 clients.
+- [x] A repeated key gets the same answer, including a refusal.
+- [x] Entries are stored by month, and a key or bank reference stays unique across the months. A test covers the key.
+      The bank reference rests on the primary key of an unpartitioned table, with no test over two months.
+- [x] The trial-balance check reports no difference during the load test.
+- [x] The benchmark numbers and the chosen hot-account strategy are written up, and ADR-0007 is amended. The target of
+      300 entries a second is not shown to be met.
+- [x] The mutation score meets the threshold set in this milestone's brief.
 
 **Write-ups**
 
